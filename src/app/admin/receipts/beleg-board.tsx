@@ -212,7 +212,7 @@ export function BelegBoard({
               {r.status === "FILED" && (
                 <p className="px-3 pb-3 text-xs">
                   <Link className="text-ledger hover:underline"
-                    href={`/admin/cash?from=${bookDay(r)}&to=${bookDay(r)}${r.accountKind ? `&account=${r.accountKind}` : ""}`}>
+                    href={`/admin/cash?from=${bookDay(r)}${r.accountKind ? `&account=${r.accountKind}` : ""}`}>
                     Gebucht auf {r.accountKind === "BANK" ? "Bankkonto" : "Kasse (Bar)"} – in Kasse &amp; Bank ansehen →
                   </Link>
                 </p>

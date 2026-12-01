@@ -15,7 +15,7 @@ import { CashbookToolbar } from "@/components/cashbook-toolbar";
 import { AccountFlowList } from "@/components/account-flow";
 import { BalanceCorrectionForm, DailyIncomeForm, ExpenseForm } from "@/components/cash-forms";
 import { formatCents } from "@/domain/money";
-import { monthKey, todayKey } from "@/domain/period";
+import { dateInputToDate, fmtDate, monthKey, todayKey } from "@/domain/period";
 import { AllocationForm } from "../pool/pool-forms";
 
 export const metadata: Metadata = { title: "Kasse & Bank" };
@@ -27,7 +27,13 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
   const today = todayKey();
   const sp = await searchParams;
   const filter = parseLedgerFilter(sp);
-  const from = sp.from && DAY.test(sp.from) ? sp.from : `${monthKey()}-01`;
+  const monthStart = `${monthKey()}-01`;
+  // Kassenbuch-Tabelle ohne gewählten Zeitraum: ab dem 1. des Vormonats. Sonst wären z. B. am Monatsersten
+  // gebuchte Belege mit Bon-Datum aus dem Vormonat unsichtbar (sie stecken dann nur im Anfangsbestand).
+  const [my, mm] = monthStart.split("-").map(Number);
+  const prevMonthStart = `${mm === 1 ? my - 1 : my}-${String(mm === 1 ? 12 : mm - 1).padStart(2, "0")}-01`;
+  const hasFrom = !!(sp.from && DAY.test(sp.from));
+  const from = hasFrom ? sp.from! : prevMonthStart;
   const to = sp.to && DAY.test(sp.to) ? sp.to : today;
   const filtered = isFiltered(filter) || !!(sp.from || sp.to);
   const branchId = filter.branchId;
@@ -64,7 +70,7 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
           cashCents={cashNow}
           bankCents={bankNow}
           branchLabel={branchLabel}
-          from={from}
+          from={hasFrom ? from : monthStart}
           to={to}
           branchId={branchId}
           withoutBelegCount={withoutBeleg}
@@ -154,6 +160,10 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
       <Section title="Kassenbuch – Bewegungen mit laufendem Bestand" flush>
         <LedgerFilterBar action="/admin/cash" filter={filter} from={from} to={to} branches={branches} persons={persons}
           count={filtered ? moneyRows.length : undefined} />
+        <p className="border-b border-line px-4 py-2 text-xs text-muted md:px-5">
+          Angezeigt: {fmtDate(dateInputToDate(from))} – {fmtDate(dateInputToDate(to))} · sortiert nach Buchungsdatum (= Datum auf dem Beleg, nicht Tag der Erfassung).
+          Ältere Buchungen stecken im Anfangsbestand – dafür „Von“ früher setzen.
+        </p>
         {/* Desktop: DATEV-Tabelle */}
         <div className="hidden md:block">
           <CashbookTable
