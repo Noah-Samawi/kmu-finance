@@ -7,6 +7,7 @@ import { calculatePayslip, monthlyGrossFromHours } from "@/domain/payroll";
 import { dateInputToDate } from "@/domain/period";
 import { hrProfileSchema, payslipCreateSchema } from "@/lib/validation/schemas";
 import { toReceiptDataUrl } from "../receipts/inline-file";
+import { isAdminLike } from "@/domain/roles";
 import { requireRole, tid, type Ctx } from "../context";
 import { audit, loadEmployee } from "../ledger-service";
 import { renderPayslipPdf, type PayslipPdfInput, type PayslipYtd } from "@/infrastructure/pdf/payslip-pdf";
@@ -79,7 +80,7 @@ export async function getPersonnelFile(ctx: Ctx, employeeId: string) {
   else requireRole(ctx, "ADMIN");
   const tenantId = tid(ctx);
   return withTenant(ctx, async (tx) => {
-    if (ctx.role === "ADMIN") await loadEmployee(tx, tenantId, employeeId, { requireActive: false });
+    if (isAdminLike(ctx.role)) await loadEmployee(tx, tenantId, employeeId, { requireActive: false });
     const profile = await tx.query.employeeProfiles.findFirst({
       where: and(eq(employeeProfiles.tenantId, tenantId), eq(employeeProfiles.userId, employeeId)),
     });

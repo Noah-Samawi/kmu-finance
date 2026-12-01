@@ -28,6 +28,20 @@ const opening = { walletCents: 0, claimCents: 0, capitalCents: 0 };
 const acc = (r: ReturnType<typeof buildPersonReport>, key: string) => r.accounts.find((a) => a.key === key)!;
 
 describe("Einzelbericht je Person", () => {
+  it("Lohn aus der Kasse erscheint als „Lohn erhalten“ und berührt das Budget nicht", () => {
+    const wage = row("EXPENSE", 20_000, "CASH", 15, "Lohn für Mitarbeiter · lohn · aus Kasse (Bar) · an Othman", { category: "LOHN" });
+    const r = buildPersonReport({
+      person: { id: "o", name: "Othman", role: "EMPLOYEE" }, from: "2026-10-01", to: "2026-10-31",
+      opening: { ...opening, walletCents: 100_000 }, rows: [wage],
+    });
+    expect(r.wage.totalCents).toBe(20_000);
+    expect(r.wage.lines).toMatchObject([{ amountCents: 20_000, accountLabel: "Kasse (Bar)", reversed: false }]);
+    expect(acc(r, "BUDGET").closingCents).toBe(100_000);
+    expect(r.transfers[0]).toMatchObject({ directionLabel: "Lohn an Othman", kind: "Lohn" });
+    expect(r.statements.join(" ")).toMatch(/Lohn erhalten: 200,00\s€/);
+    expect(r.statements.join(" ")).not.toMatch(/für die Firma ausgegeben/);
+  });
+
   it("Mitarbeiter mit Restguthaben 2.000 € – verbleibt beim Mitarbeiter", () => {
     const r = buildPersonReport({
       person: { id: "ali", name: "Ali", role: "EMPLOYEE" }, from: "2026-10-01", to: "2026-10-31", opening,

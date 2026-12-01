@@ -9,6 +9,7 @@ import { formatCents } from "@/domain/money";
 import { fmtDate, fmtDateTime } from "@/domain/period";
 import { buildPersonReport, type PersonReport, type PersonRole } from "@/domain/person-report";
 import { FUNDING_LABEL, PARTNER_KIND_LABEL, REFUND_STATUS_LABEL } from "@/domain/partner";
+import { isAdminLike } from "@/domain/roles";
 import { requireRole, tid, type Ctx } from "../context";
 import { claimBalance, partnerBalance, walletBalance } from "../ledger-service";
 import { partnerBookingRows, type PartnerBookingRow } from "../partners/partner-bookings";
@@ -44,7 +45,7 @@ async function loadPerson(tx: Tx, tenantId: string, personId: string) {
 /** Admin: jede Person. Mitarbeiter / Gesellschafter: nur der eigene Bericht. */
 export async function getPersonReport(ctx: Ctx, personId: string, from: string, to: string) {
   requireRole(ctx, "ADMIN", "EMPLOYEE", "PARTNER");
-  if (ctx.role !== "ADMIN" && personId !== ctx.userId) throw forbidden("Nur der eigene Bericht ist einsehbar");
+  if (!isAdminLike(ctx.role) && personId !== ctx.userId) throw forbidden("Nur der eigene Bericht ist einsehbar");
   const tenantId = tid(ctx);
   return withTenant(ctx, async (tx) => buildPersonReportTx(tx, tenantId, await loadPerson(tx, tenantId, personId), from, to));
 }
@@ -117,6 +118,20 @@ export function drawPersonReport(w: PdfWriter, r: FullPersonReport, opts: { newP
     ];
     if (a.firmViewCents !== null) rows.push([`Sicht der Firma: ${a.firmViewLabel}`, formatCents(a.firmViewCents)]);
     w.tableOpen([{ title: "Position", width: width - 130 }, { title: "Betrag", width: 130, align: "right" }], rows, 8.5);
+    w.y -= 18;
+  }
+
+  if (r.wage.lines.length) {
+    w.line("Lohn erhalten", { size: 11, bold: true });
+    w.line("Aus Kasse/Bank ausgezahlt – berührt weder Budget noch Kapital", { size: 8 });
+    w.tableOpen(
+      [{ title: "Datum", width: 60 }, { title: "Konto", width: 80 }, { title: "Betrag", width: 70, align: "right" }, { title: "Verwendungszweck", width: width - 210 }],
+      [
+        ...r.wage.lines.map((l) => [fmtDate(l.date), l.accountLabel, formatCents(l.amountCents), `${l.purpose}${l.reversed ? " (storniert)" : ""}`]),
+        ["Summe Lohn erhalten", "", formatCents(r.wage.totalCents), ""],
+      ],
+      8.5,
+    );
     w.y -= 18;
   }
 

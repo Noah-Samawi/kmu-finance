@@ -24,7 +24,15 @@ export interface PersonLedgerRow {
   partnerDeltaCents: number;
   accountKind: AccountKind | null;
   description: string | null;
+  /** nur zur Erkennung von Lohn-Auszahlungen (category LOHN bzw. partnerRole LOHN) */
+  category?: string | null;
+  partnerRole?: "FIRMA" | "PRIVAT" | "GEWINN" | "LOHN" | null;
 }
+
+export interface WageLine { id: string; date: Date; account: AccountKind; accountLabel: string; amountCents: number; purpose: string; reversed: boolean }
+export interface WageSummary { totalCents: number; lines: WageLine[] }
+
+export const isWageRow = (r: Pick<PersonLedgerRow, "category" | "partnerRole">) => r.category === "LOHN" || r.partnerRole === "LOHN";
 
 export interface ReportLine { label: string; cents: number }
 
@@ -78,6 +86,8 @@ export interface PersonReport {
   from: string;
   to: string;
   accounts: AccountBlock[];
+  /** Lohn, den die Person aus Kasse/Bank erhalten hat (berührt Budget/Kapital nicht) */
+  wage: WageSummary;
   transfers: TransferRow[];
   movements: MovementRow[];
   statements: string[];
@@ -181,7 +191,9 @@ export function buildPersonReport(input: {
       const account: AccountKind = r.bankDeltaCents !== 0 ? "BANK" : "CASH";
       const delta = r.cashDeltaCents + r.bankDeltaCents;
       const t = effType(r);
-      const direction: TransferRow["direction"] = t === "PARTNER_EXPENSE" || t === "EXPENSE" ? "COMPANY_EXPENSE"
+      const wage = isWageRow(r) && (t === "EXPENSE" || t === "PARTNER_EXPENSE");
+      const direction: TransferRow["direction"] = wage ? "TO_PERSON"
+        : t === "PARTNER_EXPENSE" || t === "EXPENSE" ? "COMPANY_EXPENSE"
         : t === "INCOME_MANUAL" || t === "INCOME_INVOICE" ? "COMPANY_INCOME"
         : delta < 0 ? "TO_PERSON" : "FROM_PERSON";
       const DIRECTION_LABEL: Record<TransferRow["direction"], string> = {
@@ -192,9 +204,9 @@ export function buildPersonReport(input: {
       };
       return {
         id: r.id, date: r.bookingDate, direction,
-        directionLabel: DIRECTION_LABEL[direction],
+        directionLabel: wage ? `Lohn an ${name}` : DIRECTION_LABEL[direction],
         account, accountLabel: ACCOUNT_LABEL[account],
-        amountCents: Math.abs(delta), deltaCents: delta, kind: kindLabel(r), purpose: r.description ?? "",
+        amountCents: Math.abs(delta), deltaCents: delta, kind: wage ? (r.type === "REVERSAL" ? "Storno: Lohn" : "Lohn") : kindLabel(r), purpose: r.description ?? "",
         reversed: reversedIds.has(r.id), isReversal: r.type === "REVERSAL",
       };
     });
@@ -216,6 +228,18 @@ export function buildPersonReport(input: {
       reversed: reversedIds.has(r.id),
     };
   });
+
+  const wageRows = rows.filter((r) => isWageRow(r) && (effType(r) === "EXPENSE" || effType(r) === "PARTNER_EXPENSE"));
+  const wage: WageSummary = {
+    totalCents: z(-wageRows.reduce((v, r) => v + r.cashDeltaCents + r.bankDeltaCents, 0)),
+    lines: wageRows.filter((r) => r.type !== "REVERSAL").map((r) => {
+      const account: AccountKind = r.bankDeltaCents !== 0 ? "BANK" : "CASH";
+      return {
+        id: r.id, date: r.bookingDate, account, accountLabel: ACCOUNT_LABEL[account],
+        amountCents: -(r.cashDeltaCents + r.bankDeltaCents), purpose: r.description ?? "", reversed: reversedIds.has(r.id),
+      };
+    }),
+  };
 
   const statements: string[] = [];
   const returns = transfers.filter((t) => t.direction === "FROM_PERSON" && t.kind === LEDGER_LABEL.RETURN && !t.reversed);
@@ -246,7 +270,14 @@ export function buildPersonReport(input: {
   if (spent.length) statements.push(`Von ${name} für die Firma ausgegeben (Firmenmittel): ${spent.join(" · ")}.`);
   const earned = perAccount("COMPANY_INCOME");
   if (earned.length) statements.push(`Über ${name} vereinnahmt: ${earned.join(" · ")} – jeweils direkt auf das Firmenkonto, kein Guthaben der Person.`);
+  if (wage.lines.length) {
+    const byAcc = (["CASH", "BANK"] as const)
+      .map((a) => [a, wage.lines.filter((l) => !l.reversed && l.account === a).reduce((v, l) => v + l.amountCents, 0)] as const)
+      .filter(([, c]) => c > 0)
+      .map(([a, c]) => `${ACCOUNT_LABEL[a]} ${formatCents(c)}`);
+    statements.push(`Lohn erhalten: ${formatCents(wage.totalCents)}${byAcc.length ? ` (${byAcc.join(" · ")})` : ""} – aus Kasse/Bank ausgezahlt, Budget und Kapital bleiben unberührt.`);
+  }
   if (!statements.length) statements.push(`Keine Bewegungen und keine offenen Beträge für ${name} im Zeitraum.`);
 
-  return { person, from: input.from, to: input.to, accounts, transfers, movements, statements };
+  return { person, from: input.from, to: input.to, accounts, wage, transfers, movements, statements };
 }

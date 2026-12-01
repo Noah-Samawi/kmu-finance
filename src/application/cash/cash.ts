@@ -19,6 +19,7 @@ import { splitVat, vatLedgerSign } from "@/domain/vat-booking";
 import { formatCents } from "@/domain/money";
 import { dateInputToDate, dayRange, todayKey } from "@/domain/period";
 import { balanceCorrectionSchema, dailyIncomeSchema, expenseSchema } from "@/lib/validation/schemas";
+import { isAdminLike } from "@/domain/roles";
 import { requireRole, tid, type Ctx } from "../context";
 import { accountBalance, audit, bankBalance, cashBalance, insertEntry, insufficient, partnerBalance, walletBalance } from "../ledger-service";
 import { assertBranch } from "../branches/assert-branch";
@@ -310,7 +311,7 @@ export async function getLedgerAttachment(ctx: Ctx, ledgerEntryId: string) {
     return a;
   });
   if (!row) throw notFound("Beleg");
-  if (ctx.role !== "ADMIN" && row.employeeId !== ctx.userId && !(ctx.role === "PARTNER" && ctx.canViewReports)) throw forbidden();
+  if (!isAdminLike(ctx.role) && row.employeeId !== ctx.userId && !(ctx.role === "PARTNER" && ctx.canViewReports)) throw forbidden();
   const inline = parseReceiptDataUrl(row.a.fileKey);
   if (inline) return { data: inline.data, mime: inline.mime, name: row.a.name };
   try {

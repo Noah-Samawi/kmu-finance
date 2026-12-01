@@ -54,6 +54,27 @@ export function PersonReportView({ r }: { r: FullPersonReport }) {
         {r.accounts.map((a) => <AccountCard key={a.key} a={a} />)}
       </div>
 
+      {r.wage.lines.length > 0 && (
+        <Section title="Lohn erhalten" flush>
+          <p className="px-4 pt-3 text-xs text-muted md:px-5">Aus Kasse/Bank ausgezahlt – berührt weder Budget noch Kapital.</p>
+          <Table head={["Datum", "Konto", "Betrag", "Verwendungszweck"].map((h) => <span key={h} className={h === "Betrag" ? "block text-right" : ""}>{h}</span>)}>
+            {r.wage.lines.map((l) => (
+              <tr key={l.id} className={l.reversed ? "opacity-60" : ""}>
+                <td className={td}>{fmtDate(l.date)}</td>
+                <td className={td}>{l.accountLabel}</td>
+                <td className={td + " text-right"}><Money cents={l.amountCents} /></td>
+                <td className={td} dir="auto">{l.purpose}{l.reversed && <> <Pill>storniert</Pill></>}</td>
+              </tr>
+            ))}
+            <tr className="font-semibold">
+              <td className={td} colSpan={2}>Summe Lohn erhalten</td>
+              <td className={td + " text-right"}><Money cents={r.wage.totalCents} /></td>
+              <td className={td} />
+            </tr>
+          </Table>
+        </Section>
+      )}
+
       <Section title={`Geldtransfers Kasse / Bankkonto (${r.transfers.length})`} flush>
         {!r.transfers.length ? <Empty title="Keine Transfers im Zeitraum" /> : (
           <Table head={["Datum", "Richtung", "Konto", "Firmenkonto ±", "Vorgang", "Verwendungszweck"].map((h) => <span key={h} className={h === "Firmenkonto ±" ? "block text-right" : ""}>{h}</span>)}>
@@ -115,6 +136,12 @@ export function PersonReportCard({ r, href }: { r: FullPersonReport; href: strin
             <dd><Money cents={a.closingCents} className={a.key === "OUTLAY" && a.closingCents > 0 ? "text-minus" : ""} /></dd>
           </div>
         ))}
+        {r.wage.lines.length > 0 && (
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted">Lohn erhalten</dt>
+            <dd><Money cents={r.wage.totalCents} className="font-semibold" /></dd>
+          </div>
+        )}
       </dl>
       <Link href={href} className="mt-3 inline-block text-sm font-medium text-ledger">Einzelbericht öffnen →</Link>
     </section>
