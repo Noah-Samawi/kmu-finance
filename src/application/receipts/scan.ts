@@ -18,6 +18,7 @@ Extrahiere die folgenden Daten als valides JSON:
   "totalGross": 0.00,
   "vatRate": 7 oder 19,
   "vatAmount": 0.00,
+  "vatBreakdown": [{ "rate": 7 oder 19, "net": 0.00, "vat": 0.00, "gross": 0.00 }],
   "category": "${SCAN_CATEGORY_LABELS.join('" | "')}",
   "description": "Kurze Beschreibung des Einkaufs",
   "paymentMethod": "CASH" | "CARD" | null
@@ -25,6 +26,7 @@ Extrahiere die folgenden Daten als valides JSON:
 Regeln:
 - totalGross ist der Endbetrag, den der Kunde brutto bezahlt hat (nicht Netto, nicht "gegeben", nicht Rückgeld), als Zahl mit Punkt, z. B. 12.50.
 - vatRate ist der überwiegende Steuersatz in Prozent (7 oder 19). Bei gemischten Sätzen den Satz mit dem höheren Warenwert; vatAmount ist die Summe der ausgewiesenen MwSt.
+- vatBreakdown: eine Zeile je Steuersatz aus dem Steuerblock des Belegs (z. B. "A 7 % Netto 12,64 MwSt 0,88" und "B 19 % Netto 1,82 MwSt 0,34"). gross = net + vat. Nur 7 oder 19. Wenn kein Steuerblock lesbar ist, leeres Array [].
 - Wähle category exakt aus der vorgegebenen Liste. Tankbelege = "Treibstoff".
 - paymentMethod: "CASH" bei Barzahlung, "CARD" bei Karte/EC/Kreditkarte, sonst null.
 - Wenn ein Wert nicht sicher lesbar ist, gib null zurück. Erfinde nichts.`;
@@ -37,6 +39,19 @@ const responseSchema = {
     totalGross: { type: Type.NUMBER, nullable: true },
     vatRate: { type: Type.NUMBER, nullable: true, description: "7 oder 19" },
     vatAmount: { type: Type.NUMBER, nullable: true },
+    vatBreakdown: {
+      type: Type.ARRAY, nullable: true,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          rate: { type: Type.NUMBER, description: "7 oder 19" },
+          net: { type: Type.NUMBER, nullable: true },
+          vat: { type: Type.NUMBER },
+          gross: { type: Type.NUMBER, nullable: true },
+        },
+        required: ["rate", "vat"],
+      },
+    },
     category: { type: Type.STRING, nullable: true, enum: [...SCAN_CATEGORY_LABELS] },
     description: { type: Type.STRING, nullable: true },
     paymentMethod: { type: Type.STRING, nullable: true, enum: ["CASH", "CARD"] },

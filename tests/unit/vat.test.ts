@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calcInvoice, vatBreakdown, type LineInput } from "@/domain/invoice";
 import { invoiceDraftSchema } from "@/lib/validation/schemas";
+import { splitVatFixed } from "@/domain/vat-booking";
 
 const line = (unitPriceCents: number, vatRate: number, quantity = "1"): LineInput => ({
   description: "Position", quantity, unit: "Stk", unitPriceCents, vatRate,
@@ -61,5 +62,19 @@ describe("Steuerberechnung Netto × Satz = MwSt.", () => {
     const c = calcInvoice([line(10000, 1900)], true);
     expect(c.vatCents).toBe(0);
     expect(c.items[0].vatRate).toBe(0);
+  });
+});
+
+describe("MwSt.-Betrag laut Beleg", () => {
+  it("Aldi: 7 % Brutto 13,52 → MwSt. 0,88; 19 % Brutto 2,16 → MwSt. 0,34 (Summe 1,22 €)", () => {
+    const a = splitVatFixed(1352, 700, "GROSS", 88);
+    const b = splitVatFixed(216, 1900, "GROSS", 34);
+    expect([a.netCents, a.vatCents, b.netCents, b.vatCents]).toEqual([1264, 88, 182, 34]);
+    expect(a.grossCents + b.grossCents).toBe(1568);
+  });
+  it("Netto-Modus und unplausible Beträge", () => {
+    const n = splitVatFixed(1264, 700, "NET", 88);
+    expect([n.grossCents, n.netCents, n.vatCents]).toEqual([1352, 1264, 88]);
+    expect(() => splitVatFixed(1352, 700, "GROSS", 500)).toThrow(/passt nicht/);
   });
 });

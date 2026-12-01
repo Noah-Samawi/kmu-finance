@@ -91,10 +91,14 @@ function pickVat(text: string): number | null {
 export const SCAN_MAX_BYTES = 4 * 1024 * 1024;
 export const SCAN_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "application/pdf"] as const;
 
+export interface ScanVatLine { vatRate: number; grossCents: number; vatCents: number }
+
 export interface ScanResult extends ReceiptSuggestion {
   /** Kurze Beschreibung des Einkaufs */
   description: string | null;
   vatAmountCents: number | null;
+  /** MwSt.-Aufschlüsselung je Steuersatz laut Beleg (z. B. A 7 % / B 19 %); fehlt, wenn nicht eindeutig lesbar */
+  vatLines?: ScanVatLine[];
   /** Eigene Kategorie (Freitext), wenn keine der festen Kategorien passt, z. B. "Treibstoff" */
   customCategory: string | null;
   source: "gemini" | "local";
@@ -129,6 +133,26 @@ function validIsoDate(v: unknown): string | null {
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : null);
 
+/** Steuerblock des Belegs je Satz (7/19 %): Brutto = Netto + MwSt.; nur übernehmen, wenn die Summe zum Gesamtbetrag passt */
+function vatLinesFrom(raw: unknown, totalCents: number | null): ScanVatLine[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ScanVatLine[] = [];
+  for (const x of raw) {
+    const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+    const rate = Number(o.rate);
+    if (rate !== 7 && rate !== 19) return [];
+    const vat = toCents(o.vat);
+    const net = toCents(o.net);
+    const gross = toCents(o.gross) ?? (net !== null && vat !== null ? net + vat : null);
+    if (gross === null || vat === null || vat >= gross) return [];
+    out.push({ vatRate: rate * 100, grossCents: gross, vatCents: vat });
+  }
+  if (!out.length || new Set(out.map((l) => l.vatRate)).size !== out.length) return [];
+  const sum = out.reduce((v, l) => v + l.grossCents, 0);
+  if (totalCents !== null && Math.abs(sum - totalCents) > 2) return [];
+  return out;
+}
+
 export function scanResultFromJson(raw: unknown): ScanResult {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const merchant = str(r.merchant, 60);
@@ -136,6 +160,7 @@ export function scanResultFromJson(raw: unknown): ScanResult {
   const amountCents = toCents(r.totalGross);
   const vatNum = Number(r.vatRate);
   const vatRate = vatNum === 19 ? 1900 : vatNum === 7 ? 700 : null;
+  const vatLines = vatLinesFrom(r.vatBreakdown, amountCents);
   let vatAmountCents = toCents(r.vatAmount);
   if (vatAmountCents !== null && amountCents !== null && vatAmountCents >= amountCents) vatAmountCents = null;
 
@@ -158,6 +183,7 @@ export function scanResultFromJson(raw: unknown): ScanResult {
   const pay = typeof r.paymentMethod === "string" ? r.paymentMethod.toUpperCase() : "";
   return {
     merchant, description, amountCents, vatRate, vatAmountCents, category, customCategory,
+    ...(vatLines.length ? { vatLines } : {}),
     date: validIsoDate(r.date),
     payment: pay === "CASH" ? "CASH" : pay === "CARD" ? "CARD" : null,
     source: "gemini",

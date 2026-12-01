@@ -4,14 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BELEG_DOC_TYPE_LABEL, type BelegDocType } from "@/domain/beleg";
 import { formatCents } from "@/domain/money";
-import { splitVat } from "@/domain/vat-booking";
+import { splitVat, splitVatFixed } from "@/domain/vat-booking";
 import { EXPENSE_CATEGORIES } from "@/domain/cash";
 import type { BranchOption } from "@/components/branch-category";
 import { VatSelect } from "@/components/vat-select";
 import { btn, cx, Field, inputCls } from "@/components/ui";
 import { ErrorNote, useApi } from "@/components/use-api";
 
-type Line = { amount: string; vatRateBp: number; category: string };
+type Line = { amount: string; vatRateBp: number; category: string; vat: string };
 
 type BelegDetail = {
   id: string;
@@ -30,7 +30,7 @@ type BelegDetail = {
   bookingDate: string | Date | null;
   fileMime: string;
   ocrStatus: string;
-  lines: { amountCents: number; vatRate: number; category?: string | null }[] | null;
+  lines: { amountCents: number; vatRate: number; category?: string | null; vatCents?: number | null }[] | null;
 };
 
 function toDateInput(v: string | Date | null | undefined) {
@@ -62,41 +62,59 @@ export function BelegReview({
   const [description, setDescription] = useState("");
   const [receiptNumber, setReceiptNumber] = useState("");
   const [vatMode, setVatMode] = useState<"GROSS" | "NET">("GROSS");
-  const [lines, setLines] = useState<Line[]>([{ amount: "", vatRateBp: 1900, category: "WAREN" }]);
+  const [lines, setLines] = useState<Line[]>([{ amount: "", vatRateBp: 1900, category: "WAREN", vat: "" }]);
   const [fileMime, setFileMime] = useState("image/jpeg");
   const [ocrHint, setOcrHint] = useState("");
+  const [ocrBusy, setOcrBusy] = useState(false);
+
+  function apply(b: BelegDetail) {
+    setFileMime(b.fileMime);
+    setDirection(b.direction ?? "EXPENSE");
+    setAccountKind(b.accountKind ?? "CASH");
+    setBranchId(b.branchId ?? "");
+    setBookingDate(toDateInput(b.bookingDate) || today);
+    setMerchant(b.merchant ?? "");
+    setDescription(b.description ?? "");
+    setReceiptNumber(b.receiptNumber ?? "");
+    setVatMode(b.vatMode ?? "GROSS");
+    setOcrHint(b.ocrStatus === "PENDING" ? "Beleg wird gelesen …" : b.ocrStatus === "FAILED" ? "Automatisches Lesen fehlgeschlagen – bitte manuell ausfüllen oder erneut auslesen" : "");
+    if (b.lines?.length) {
+      setLines(b.lines.map((l) => ({
+        amount: centsToInput(l.amountCents),
+        vatRateBp: l.vatRate,
+        category: l.category ?? "WAREN",
+        vat: l.vatCents != null ? centsToInput(l.vatCents) : "",
+      })));
+    } else if (b.amountCents) {
+      setLines([{
+        amount: centsToInput(b.amountCents),
+        vatRateBp: b.vatRate ?? 1900,
+        category: b.category ?? "WAREN",
+        vat: "",
+      }]);
+    }
+  }
+
+  /** Beleg per KI auslesen (Betrag, Datum, Händler, MwSt. je Steuersatz) und das Formular füllen */
+  async function readOcr() {
+    setOcrBusy(true);
+    setOcrHint("Beleg wird gelesen …");
+    const b = await call<BelegDetail>("POST", `/api/v1/belege/${belegId}/ocr`, undefined, { refresh: false });
+    if (b) apply(b);
+    setOcrBusy(false);
+  }
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
       setError(null);
-      const b = await call<BelegDetail>("GET", `/api/v1/belege/${belegId}`);
+      const b = await call<BelegDetail>("GET", `/api/v1/belege/${belegId}`, undefined, { refresh: false });
       if (cancelled || !b) { setLoading(false); return; }
-      setFileMime(b.fileMime);
-      setDirection(b.direction ?? "EXPENSE");
-      setAccountKind(b.accountKind ?? "CASH");
-      setBranchId(b.branchId ?? "");
-      setBookingDate(toDateInput(b.bookingDate) || today);
-      setMerchant(b.merchant ?? "");
-      setDescription(b.description ?? "");
-      setReceiptNumber(b.receiptNumber ?? "");
-      setVatMode(b.vatMode ?? "GROSS");
-      setOcrHint(b.ocrStatus === "PENDING" ? "OCR läuft noch…" : b.ocrStatus === "FAILED" ? "OCR fehlgeschlagen – bitte manuell ausfüllen" : "");
-      if (b.lines?.length) {
-        setLines(b.lines.map((l) => ({
-          amount: centsToInput(l.amountCents),
-          vatRateBp: l.vatRate,
-          category: l.category ?? "WAREN",
-        })));
-      } else if (b.amountCents) {
-        setLines([{
-          amount: centsToInput(b.amountCents),
-          vatRateBp: b.vatRate ?? 1900,
-          category: b.category ?? "WAREN",
-        }]);
-      }
+      apply(b);
       setLoading(false);
+      // Noch nicht gelesen (z. B. Hintergrund-Lauf abgebrochen): jetzt auslesen
+      if (b.ocrStatus === "PENDING") void readOcr();
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -108,7 +126,8 @@ export function BelegReview({
       if (!raw) return null;
       const cents = Math.round(Number(raw.replace(",", ".")) * 100);
       if (!Number.isFinite(cents) || cents <= 0) return null;
-      return splitVat(cents, l.vatRateBp, vatMode);
+      const v = l.vat.trim() ? Math.round(Number(l.vat.replace(",", ".")) * 100) : null;
+      return v !== null && Number.isFinite(v) ? splitVatFixed(cents, l.vatRateBp, vatMode, v) : splitVat(cents, l.vatRateBp, vatMode);
     } catch { return null; }
   }), [lines, vatMode]);
 
@@ -119,7 +138,9 @@ export function BelegReview({
       const l = lines[i];
       const cents = Math.round(Number(l.amount.replace(",", ".")) * 100);
       if (!Number.isFinite(cents) || cents <= 0) return setError(`Position ${i + 1}: ungültiger Betrag`);
-      payloadLines.push({ amountCents: cents, vatRate: l.vatRateBp / 100, category: l.category });
+      const vatCents = l.vat.trim() ? Math.round(Number(l.vat.replace(",", ".")) * 100) : null;
+      if (vatCents !== null && (!Number.isFinite(vatCents) || vatCents < 0)) return setError(`Position ${i + 1}: ungültiger MwSt.-Betrag`);
+      payloadLines.push({ amountCents: cents, vatRate: l.vatRateBp / 100, category: l.category, vatCents });
     }
     if (!merchant.trim()) return setError("Händler / Belegtext fehlt");
     if (!bookingDate) return setError("Datum fehlt");
@@ -174,6 +195,12 @@ export function BelegReview({
         <div className="flex w-full flex-col gap-3 overflow-y-auto border-t border-line p-4 lg:w-[26rem] lg:border-l lg:border-t-0">
           <p className="font-semibold">Beleg prüfen &amp; buchen</p>
           {ocrHint && <p className="text-xs text-amber-700">{ocrHint}</p>}
+          {!loading && (
+            <button type="button" disabled={busy || ocrBusy} onClick={() => void readOcr()}
+              className="self-start text-xs text-ledger underline disabled:opacity-50">
+              {ocrBusy ? "Wird gelesen …" : "Beleg automatisch auslesen (überschreibt die Felder)"}
+            </button>
+          )}
           {loading ? <p className="text-sm text-muted">Laden …</p> : (
             <>
               <div className="grid grid-cols-2 gap-2">
@@ -224,6 +251,10 @@ export function BelegReview({
                     <Field label="Steuer %">
                       <VatSelect value={l.vatRateBp} onChange={(bp) => setLines((all) => all.map((x, j) => j === i ? { ...x, vatRateBp: bp } : x))} />
                     </Field>
+                    <Field label="MwSt.-Betrag (€) – optional, wie auf dem Beleg">
+                      <input value={l.vat} onChange={(e) => setLines((all) => all.map((x, j) => j === i ? { ...x, vat: e.target.value } : x))}
+                        inputMode="decimal" placeholder={preview[i] ? centsToInput(preview[i]!.vatCents) : "0,00"} className={cx(inputCls, "text-right tabular")} />
+                    </Field>
                     {direction === "EXPENSE" && (
                       <Field label="Kategorie">
                         <select value={l.category} onChange={(e) => setLines((all) => all.map((x, j) => j === i ? { ...x, category: e.target.value } : x))} className={inputCls}>
@@ -244,7 +275,7 @@ export function BelegReview({
                   </div>
                 ))}
                 <button type="button" className={cx(btn.base, btn.sm, btn.secondary, "w-full")}
-                  onClick={() => setLines((all) => [...all, { amount: "", vatRateBp: 700, category: "WAREN" }])}>
+                  onClick={() => setLines((all) => [...all, { amount: "", vatRateBp: 700, category: "WAREN", vat: "" }])}>
                   + Belegposition hinzufügen / aufteilen
                 </button>
               </div>

@@ -32,6 +32,25 @@ export function splitVat(amountCents: number, vatRateBp: number, mode: VatMode):
 }
 
 /**
+ * Wie splitVat, aber mit dem MwSt.-Betrag, der auf dem Beleg steht (Beleg rechnet je Steuersatz auf die Summe –
+ * einzeln gerundet weicht es um Cent ab). Der Betrag muss zum Satz passen (Toleranz 3 Cent).
+ */
+export function splitVatFixed(amountCents: number, vatRateBp: number, mode: VatMode, vatCents: number): VatSplit {
+  const calc = splitVat(amountCents, vatRateBp, mode);
+  if (!Number.isInteger(vatCents) || vatCents < 0) throw rule("MwSt.-Betrag ungültig");
+  if (vatRateBp === 0) {
+    if (vatCents !== 0) throw rule("Bei 0 % gibt es keinen MwSt.-Betrag");
+    return calc;
+  }
+  if (Math.abs(vatCents - calc.vatCents) > 3) {
+    throw rule(`MwSt.-Betrag passt nicht zu ${vatRateBp / 100} % (erwartet ca. ${(calc.vatCents / 100).toFixed(2).replace(".", ",")} €)`);
+  }
+  return mode === "GROSS"
+    ? { grossCents: amountCents, netCents: amountCents - vatCents, vatCents, vatRate: vatRateBp, mode }
+    : { grossCents: amountCents + vatCents, netCents: amountCents, vatCents, vatRate: vatRateBp, mode };
+}
+
+/**
  * Vorzeichen für das MwSt.-Konto:
  *  Einnahme  → +vatCents (MwSt. Einnahmen / Umsatzsteuer-Schuld)
  *  Ausgabe   → −vatCents (MwSt. Ausgaben / Vorsteuer)

@@ -19,6 +19,7 @@ export const BELEG_STATUS_LABEL: Record<BelegStatus, string> = {
   TRASH: "Papierkorb",
 };
 
-export type BelegLine = { amountCents: number; vatRate: number; category?: string | null };
+/** vatCents: MwSt.-Betrag laut Beleg (optional – sonst aus Satz berechnet) */
+export type BelegLine = { amountCents: number; vatRate: number; category?: string | null; vatCents?: number | null };
 
 export type BelegPeriodPreset = "week" | "month" | "year" | "custom" | "all";

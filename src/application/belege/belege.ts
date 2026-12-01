@@ -1,6 +1,7 @@
 // Firmen-Belege (DATEV): Upload → Posteingang → OCR → prüfen/buchen → Ablage / Papierkorb.
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, gte, ilike, inArray, lt, or, sql } from "drizzle-orm";
+import { after } from "next/server";
 import { z } from "zod";
 import { lockTenantLedger, withTenant } from "@/infrastructure/db/tenant-tx";
 import { belege, branches, ledgerAttachments, ledgerEntries } from "@/infrastructure/db/schema";
@@ -12,7 +13,7 @@ import { categoryLabel } from "@/domain/cash";
 import { deltasFor } from "@/domain/ledger";
 import { parseEuroToCents } from "@/domain/money";
 import { dateInputToDate, dayRange, todayKey } from "@/domain/period";
-import { splitVat, vatLedgerSign, type VatMode } from "@/domain/vat-booking";
+import { splitVat, splitVatFixed, vatLedgerSign, type VatMode } from "@/domain/vat-booking";
 import { requireRole, tid, type Ctx } from "../context";
 import { accountBalance, audit, bankBalance, cashBalance, insertEntry, insufficient } from "../ledger-service";
 import { assertBranch } from "../branches/assert-branch";
@@ -57,6 +58,14 @@ export const belegBookSchema = z.object({
       return n <= 20 ? Math.round(n) * 100 : Math.round(n);
     }),
     category: z.string().trim().max(40).optional().nullable(),
+    /** MwSt.-Betrag laut Beleg (optional) */
+    vatCents: z.union([z.number(), z.string(), z.null()]).optional().transform((v, ctx) => {
+      if (v === undefined || v === null || v === "") return null;
+      try { return typeof v === "number" ? Math.round(v) : parseEuroToCents(String(v)); } catch {
+        ctx.addIssue({ code: "custom", message: "MwSt.-Betrag ungültig" });
+        return z.NEVER;
+      }
+    }),
   })).optional(),
 });
 
@@ -168,8 +177,8 @@ export async function uploadBeleg(ctx: Ctx, file: UploadFile, meta: z.infer<type
     await audit(tx, ctx, "beleg.upload", "Beleg", r.id, { docType: meta.docType, branchId });
     return r;
   });
-  // OCR im Hintergrund (nicht blockieren)
-  void runBelegOcr(ctx, row.id).catch(() => undefined);
+  // OCR nach der Antwort – `after` hält die Serverless-Funktion bis zum Ende am Leben (sonst wird sie abgebrochen)
+  after(() => runBelegOcr(ctx, row.id).catch(() => undefined));
   return row;
 }
 
@@ -186,7 +195,14 @@ export async function runBelegOcr(ctx: Ctx, id: string) {
         description: hint.description ?? undefined,
         amountCents: hint.amountCents ?? undefined,
         vatRate: hint.vatRate ?? undefined,
-        vatCents: hint.vatAmountCents ?? 0,
+        vatCents: hint.vatLines?.length ? hint.vatLines.reduce((v, l) => v + l.vatCents, 0) : hint.vatAmountCents ?? 0,
+        // Steuerblock des Belegs → je Steuersatz eine Position (Brutto + MwSt. exakt wie auf dem Beleg)
+        ...(hint.vatLines?.length ? {
+          vatMode: "GROSS" as const,
+          lines: hint.vatLines.map((l) => ({
+            amountCents: l.grossCents, vatRate: l.vatRate, vatCents: l.vatCents, category: hint.category ?? "WAREN",
+          })),
+        } : {}),
         bookingDate: hint.date ? dateInputToDate(hint.date) : undefined,
         category: hint.customCategory ?? hint.category ?? undefined,
         accountKind: hint.payment === "CASH" ? "CASH" : hint.payment === "CARD" ? "BANK" : undefined,
@@ -237,7 +253,7 @@ export async function bookBeleg(ctx: Ctx, id: string, input: z.infer<typeof bele
   const tenantId = tid(ctx);
   if (input.bookingDate > todayKey()) throw rule("Buchungsdatum darf nicht in der Zukunft liegen");
   const lines: BelegLine[] = input.lines?.length
-    ? input.lines.map((l) => ({ amountCents: l.amountCents, vatRate: l.vatRate, category: l.category ?? null }))
+    ? input.lines.map((l) => ({ amountCents: l.amountCents, vatRate: l.vatRate, category: l.category ?? null, vatCents: l.vatCents ?? null }))
     : [{ amountCents: input.amountCents, vatRate: input.vatRate ?? 0, category: input.category ?? null }];
   if (!lines.every((l) => l.amountCents > 0)) throw rule("Jede Position braucht einen Betrag > 0");
 
@@ -251,7 +267,10 @@ export async function bookBeleg(ctx: Ctx, id: string, input: z.infer<typeof bele
     const branchId = await assertBranch(tx, tenantId, input.branchId);
     const account = input.accountKind;
     const vatMode = (input.vatMode ?? "GROSS") as VatMode;
-    const splits = lines.map((l) => ({ ...l, vat: splitVat(l.amountCents, l.vatRate, vatMode) }));
+    const splits = lines.map((l) => ({
+      ...l,
+      vat: l.vatCents != null ? splitVatFixed(l.amountCents, l.vatRate, vatMode, l.vatCents) : splitVat(l.amountCents, l.vatRate, vatMode),
+    }));
     const payCents = splits.reduce((s, p) => s + p.vat.grossCents, 0);
 
     if (input.direction === "EXPENSE") {

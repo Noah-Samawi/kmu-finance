@@ -64,4 +64,22 @@ describe("KI-Beleglesung: Antwort prüfen und normalisieren", () => {
   it("kürzt überlange Texte", () => {
     expect(scanResultFromJson({ merchant: "x".repeat(500) }).merchant).toHaveLength(60);
   });
+
+  it("Aldi-Bon: 7 % und 19 % getrennt aus dem Steuerblock", () => {
+    const r = scanResultFromJson({
+      totalGross: 15.68, vatRate: 7, vatAmount: 1.22, merchant: "Aldi Süd",
+      vatBreakdown: [{ rate: 7, net: 12.64, vat: 0.88 }, { rate: 19, net: 1.82, vat: 0.34 }],
+    });
+    expect(r.vatLines).toEqual([
+      { vatRate: 700, grossCents: 1352, vatCents: 88 },
+      { vatRate: 1900, grossCents: 216, vatCents: 34 },
+    ]);
+  });
+
+  it("Steuerblock wird verworfen, wenn die Summe nicht zum Gesamtbetrag passt", () => {
+    const r = scanResultFromJson({
+      totalGross: 20, vatBreakdown: [{ rate: 7, net: 12.64, vat: 0.88 }, { rate: 19, net: 1.82, vat: 0.34 }],
+    });
+    expect(r.vatLines).toBeUndefined();
+  });
 });
