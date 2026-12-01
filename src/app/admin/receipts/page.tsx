@@ -41,6 +41,7 @@ function toCards(rows: Awaited<ReturnType<typeof listBelege>>): BelegCard[] {
     fileMime: r.fileMime,
     ocrStatus: r.ocrStatus,
     receiptNumber: r.receiptNumber,
+    accountKind: r.accountKind,
   }));
 }
 
@@ -158,7 +159,7 @@ export default async function ReceiptsPage({ searchParams }: {
       )}
 
       {sp.beleg && tab !== "staff" && (
-        <BelegReviewHost belegId={sp.beleg} branches={branches} today={todayKey()} />
+        <BelegReviewHost key={sp.beleg} belegId={sp.beleg} branches={branches} today={todayKey()} />
       )}
     </>
   );

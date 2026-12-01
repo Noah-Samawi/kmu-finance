@@ -23,7 +23,11 @@ export type BelegCard = {
   fileMime: string;
   ocrStatus: string;
   receiptNumber: string | null;
+  accountKind?: "CASH" | "BANK" | null;
 };
+
+/** Buchungstag (JJJJ-MM-TT) der Belegkarte – für den Link ins Kassenbuch */
+const bookDay = (r: BelegCard) => new Date(r.bookingDate ?? r.createdAt).toISOString().slice(0, 10);
 
 function periodBounds(preset: string): { from?: string; to?: string } {
   const now = new Date();
@@ -183,7 +187,8 @@ export function BelegBoard({
                 <input type="checkbox" className="mt-2" checked={!!picked[r.id]}
                   onChange={(e) => setPicked((p) => ({ ...p, [r.id]: e.target.checked }))} />
               </label>
-              <Link href={`/admin/receipts?tab=${tab}&beleg=${r.id}`} className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1">
+              <Link href={`/admin/receipts?tab=${tab}&beleg=${r.id}`} className="block">
                 <div className="aspect-[4/3] bg-paper">
                   {r.fileMime.startsWith("image/") ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -204,6 +209,15 @@ export function BelegBoard({
                   </p>
                 </div>
               </Link>
+              {r.status === "FILED" && (
+                <p className="px-3 pb-3 text-xs">
+                  <Link className="text-ledger hover:underline"
+                    href={`/admin/cash?from=${bookDay(r)}&to=${bookDay(r)}${r.accountKind ? `&account=${r.accountKind}` : ""}`}>
+                    Gebucht auf {r.accountKind === "BANK" ? "Bankkonto" : "Kasse (Bar)"} – in Kasse &amp; Bank ansehen →
+                  </Link>
+                </p>
+              )}
+              </div>
             </li>
           ))}
         </ul>

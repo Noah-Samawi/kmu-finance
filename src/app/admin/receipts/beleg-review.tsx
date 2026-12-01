@@ -45,9 +45,11 @@ function centsToInput(c: number) {
 }
 
 export function BelegReview({
-  belegId, branches, today, onClose,
+  belegId, branches, today, onClose, onBooked,
 }: {
   belegId: string; branches?: BranchOption[]; today: string; onClose: () => void;
+  /** nach erfolgreichem „Speichern & Buchen“ (Fenster schließen + zur Belegablage) */
+  onBooked?: () => void;
 }) {
   const { call, busy, error, setError } = useApi();
   const router = useRouter();
@@ -181,9 +183,8 @@ export function BelegReview({
       category, lines: payloadLines,
     });
     if (r) {
-      onClose();
-      router.push("/admin/receipts?tab=filed");
-      router.refresh();
+      if (onBooked) onBooked();
+      else { onClose(); router.push("/admin/receipts?tab=filed"); }
     }
   }
 
