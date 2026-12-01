@@ -5,7 +5,7 @@ import { scanReceipt } from "@/application/receipts/scan";
 import { takeRateLimit } from "@/infrastructure/auth/rate-limit";
 
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 /** multipart/form-data: file (Foto oder PDF) → { scan: { date, merchant, amountCents, vatRate, vatAmountCents, category, customCategory, description, payment } } */
 export const POST = route(["ADMIN", "EMPLOYEE", "PARTNER"], async ({ req, ctx }) => {

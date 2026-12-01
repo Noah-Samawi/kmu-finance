@@ -1,14 +1,16 @@
 // KI-Beleglesung mit Google Gemini: Foto/PDF → strukturierter Buchungsvorschlag.
 // Es wird nichts gespeichert oder gebucht; der Aufrufer zeigt den Vorschlag zur Bestätigung an.
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { AppError } from "@/domain/errors";
 import { SCAN_CATEGORY_LABELS, scanResultFromJson, type ScanResult } from "@/domain/ocr";
 
 /**
- * Überschreibbar per GEMINI_MODEL. gemini-2.5-flash ist für neue API-Keys nicht mehr verfügbar (von Google abgeschaltet);
- * gemini-3.5-flash wurde mit Belegen getestet (ca. 5 s, korrekte Beträge/MwSt).
+ * Überschreibbar per GEMINI_MODEL. gemini-2.5-flash/2.0-flash sind abgeschaltet (404).
+ * gemini-3.8-flash las einen Aldi-Bon korrekt (Summe, 7 %/19 % getrennt), dauert aber bis ~20 s und ist zeitweise
+ * überlastet (503/504) – deshalb Wiederholung und Ausweichmodell.
  */
-export const DEFAULT_SCAN_MODEL = "gemini-3.5-flash";
+export const DEFAULT_SCAN_MODEL = "gemini-3.8-flash";
+const FALLBACK_SCAN_MODEL = "gemini-3.5-flash";
 
 export const SCAN_PROMPT = `Analysiere diesen Kassenbeleg bzw. diese Rechnung (Deutschland, Gastronomie-Betrieb).
 Extrahiere die folgenden Daten als valides JSON:
@@ -69,33 +71,42 @@ export function scanConfigured(): boolean {
   return !!process.env.GEMINI_API_KEY?.trim();
 }
 
-export async function scanReceipt(file: { data: Buffer; mime: string }): Promise<ScanResult> {
+export async function scanReceipt(file: { data: Buffer; mime: string }, opts: { budgetMs?: number } = {}): Promise<ScanResult> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) throw new AppError(503, "SCAN_UNAVAILABLE", "Die KI-Belegerkennung ist nicht eingerichtet.");
-  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_SCAN_MODEL;
-  try {
-    const res = await getClient(apiKey).models.generateContent({
-      model,
-      contents: [{
-        role: "user",
-        parts: [
-          { inlineData: { mimeType: file.mime, data: file.data.toString("base64") } },
-          { text: SCAN_PROMPT },
-        ],
-      }],
-      config: {
-        temperature: 0,
-        responseMimeType: "application/json",
-        responseSchema,
-        httpOptions: { timeout: 25_000 },
-      },
-    });
-    const text = res.text;
-    if (!text) throw new Error("leere Antwort");
-    return scanResultFromJson(JSON.parse(text));
-  } catch (e) {
-    // Keine Details (Key, Request) ins Log – nur Art und Meldung
-    console.error("[scan-receipt] Gemini-Fehler", { model, name: (e as Error)?.name, message: (e as Error)?.message?.slice(0, 300) });
-    throw new AppError(502, "SCAN_FAILED", "Der Beleg konnte nicht automatisch gelesen werden.");
+  const primary = process.env.GEMINI_MODEL?.trim() || DEFAULT_SCAN_MODEL;
+  // Hauptmodell → Ausweichmodell → Hauptmodell noch einmal (503 „hohe Auslastung“ ist meist kurz)
+  const models = [primary, ...(primary === FALLBACK_SCAN_MODEL ? [] : [FALLBACK_SCAN_MODEL]), primary];
+  const deadline = Date.now() + (opts.budgetMs ?? 55_000);
+  for (const model of models) {
+    const remaining = deadline - Date.now();
+    if (remaining < 6_000) break;
+    try {
+      const res = await getClient(apiKey).models.generateContent({
+        model,
+        contents: [{
+          role: "user",
+          parts: [
+            { inlineData: { mimeType: file.mime, data: file.data.toString("base64") } },
+            { text: SCAN_PROMPT },
+          ],
+        }],
+        config: {
+          temperature: 0,
+          // Belege brauchen kein langes Nachdenken – spart bei Gemini 3 viele Sekunden
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema,
+          httpOptions: { timeout: Math.min(30_000, remaining) },
+        },
+      });
+      const text = res.text;
+      if (!text) throw new Error("leere Antwort");
+      return scanResultFromJson(JSON.parse(text));
+    } catch (e) {
+      // Keine Details (Key, Request) ins Log – nur Art und Meldung
+      console.error("[scan-receipt] Gemini-Fehler", { model, name: (e as Error)?.name, message: (e as Error)?.message?.slice(0, 300) });
+    }
   }
+  throw new AppError(502, "SCAN_FAILED", "Der Beleg konnte nicht automatisch gelesen werden.");
 }
