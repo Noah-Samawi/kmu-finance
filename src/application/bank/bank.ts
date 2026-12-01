@@ -2,7 +2,7 @@ import { aliasedTable, and, desc, eq, gte, isNull, lt, ne } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { lockTenantLedger, withTenant } from "@/infrastructure/db/tenant-tx";
 import { bankStatements, bankTransactions, invoices, ledgerEntries, receipts } from "@/infrastructure/db/schema";
-import { conflict, rule } from "@/domain/errors";
+import { conflict, notFound, rule } from "@/domain/errors";
 import { deltasFor } from "@/domain/ledger";
 import { dateInputToDate, todayKey } from "@/domain/period";
 import { expenseDeltas } from "@/domain/cash";
@@ -12,6 +12,7 @@ import { toReceiptDataUrl } from "../receipts/inline-file";
 import { requireRole, tid, type Ctx } from "../context";
 import { accountBalance, audit, insertEntry } from "../ledger-service";
 import { assertBranch } from "../branches/assert-branch";
+import { removeLedgerEntriesInTx } from "../ledger/corrections";
 import { notHidden } from "../reports/reports";
 import { fileSha256, scanBankStatementAi, scanConfigured } from "./scan-statement";
 
@@ -304,6 +305,33 @@ export async function uploadBankStatement(
       openingLabel: opts.openingCents != null ? formatCents(opts.openingCents) : null,
       closingLabel: opts.closingCents != null ? formatCents(opts.closingCents) : null,
     };
+  });
+}
+
+/**
+ * Kontoauszug entfernen und die daraus gebuchten Buchungen (Einnahme/Ausgabe/Geldautomat) rückgängig machen.
+ * Alles in einer Transaktion: scheitert etwas (z. B. Monat abgeschlossen, Kasse würde negativ), bleibt alles unverändert.
+ * Bereits vorher existierende Buchungen ("grün") werden nicht angefasst.
+ */
+export async function removeBankStatement(ctx: Ctx, id: string, reason: string) {
+  requireRole(ctx, "ADMIN");
+  const tenantId = tid(ctx);
+  return withTenant(ctx, async (tx) => {
+    await lockTenantLedger(tx, tenantId);
+    const st = await tx.query.bankStatements.findFirst({
+      where: and(eq(bankStatements.id, id), eq(bankStatements.tenantId, tenantId)),
+    });
+    if (!st) throw notFound("Kontoauszug");
+    const lines = await tx.select({ posted: bankTransactions.postedLedgerId }).from(bankTransactions)
+      .where(eq(bankTransactions.statementId, id));
+    const ids = lines.map((l) => l.posted).filter((v): v is string => !!v);
+    const removed = await removeLedgerEntriesInTx(tx, ctx, tenantId, ids, `Kontoauszug entfernt (${st.fileName}): ${reason}`.slice(0, 300));
+    await tx.delete(bankTransactions).where(eq(bankTransactions.statementId, id));
+    await tx.delete(bankStatements).where(eq(bankStatements.id, id));
+    await audit(tx, ctx, "bank.statement.removed", "BankStatement", id, {
+      fileName: st.fileName, periodMonth: st.periodMonth, removedEntries: removed, reason,
+    });
+    return { removedEntries: removed, bankBalanceCents: await accountBalance(tx, tenantId, "BANK"), cashBalanceCents: await accountBalance(tx, tenantId, "CASH") };
   });
 }
 

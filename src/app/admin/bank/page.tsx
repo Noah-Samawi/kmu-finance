@@ -10,6 +10,7 @@ import { BillUpload } from "@/components/bill-upload";
 import { formatCents } from "@/domain/money";
 import { monthKey, todayKey } from "@/domain/period";
 import { BankUpload } from "./bank-upload";
+import { StatementRemove } from "./statement-remove";
 
 export const metadata: Metadata = { title: "Kontoauszüge" };
 
@@ -37,7 +38,10 @@ export default async function BankPage({ searchParams }: { searchParams: Promise
           <ul className="mt-4 divide-y divide-line text-sm">
             {statements.map((s) => (
               <li key={s.id} className="py-2">
-                <Link className="text-ledger" href={`/admin/bank?id=${s.id}`}>{s.periodMonth} · {s.fileName}</Link>
+                <div className="flex items-center justify-between gap-3">
+                  <Link className="text-ledger" href={`/admin/bank?id=${s.id}`}>{s.periodMonth} · {s.fileName}</Link>
+                  <StatementRemove id={s.id} label={`${s.periodMonth} · ${s.fileName}`} />
+                </div>
               </li>
             ))}
           </ul>

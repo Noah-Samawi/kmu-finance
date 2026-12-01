@@ -275,3 +275,38 @@ export async function editLedgerEntry(ctx: Ctx, entryId: string, input: z.infer<
     };
   });
 }
+
+/**
+ * Mehrere Buchungen in EINER Transaktion löschen (z. B. beim Entfernen eines Kontoauszugs).
+ * Bereits gelöschte/stornierte Buchungen werden übersprungen. Scheitert eine, wird alles zurückgerollt.
+ * Reihenfolge: zuerst Buchungen, die das Bankkonto erhöhen würden (Ausgaben, Geldautomat), dann Einnahmen –
+ * so wird kein Konto zwischendurch negativ.
+ */
+export async function removeLedgerEntriesInTx(tx: Tx, ctx: Ctx, tenantId: string, entryIds: string[], reason: string) {
+  const entries: Entry[] = [];
+  for (const id of entryIds) {
+    const orig = await tx.query.ledgerEntries.findFirst({ where: and(eq(ledgerEntries.id, id), eq(ledgerEntries.tenantId, tenantId)) });
+    if (!orig) continue;
+    const reversed = await tx.query.ledgerEntries.findFirst({ where: eq(ledgerEntries.reversalOfId, id) });
+    const corrected = await tx.query.ledgerCorrections.findFirst({ where: eq(ledgerCorrections.originalId, id) });
+    if (reversed || corrected) continue;
+    entries.push(orig);
+  }
+  // Ausgaben/Geldautomat (bankDelta −) zuerst: ihr Storno erhöht die Bank; Einnahmen (bankDelta +) zuletzt
+  entries.sort((a, b) => a.bankDeltaCents - b.bankDeltaCents);
+  let removed = 0;
+  for (const e of entries) {
+    const orig = await loadReversible(tx, tenantId, e.id);
+    await assertBalances(tx, tenantId, orig.employeeId, reversalDeltas(deltasOf(orig)));
+    const rev = await insertReversal(tx, ctx, tenantId, orig, `Gelöscht – ${reason}`, orig.bookingDate);
+    const [c] = await tx.insert(ledgerCorrections).values({
+      tenantId, companyId: rev.companyId, kind: "REMOVE", originalId: orig.id, reversalId: rev.id,
+      previousAmountCents: entryAmount(deltasOf(orig)), previousDescription: orig.description, reason, createdById: ctx.userId,
+    }).returning();
+    await audit(tx, ctx, "ledger.removed", "LedgerEntry", orig.id, {
+      correctionId: c.id, reversalId: rev.id, type: orig.type, amountCents: c.previousAmountCents, description: orig.description, reason,
+    });
+    removed++;
+  }
+  return removed;
+}
