@@ -31,7 +31,10 @@ export function LedgerList({ rows, mode, showEmployee, admin, reversedIds, branc
   const reversed = reversedIds ?? new Set(rows.filter((r) => r.reversalOfId).map((r) => r.reversalOfId!));
   return (
     <ul className="divide-y divide-line">
-      {rows.map((r) => (
+      {rows.map((r) => {
+        // Mitarbeiterkonto (Admin): Lohn betrifft das Budget nicht – den ausgezahlten Betrag (Kasse/Bank) trotzdem zeigen
+        const wage = !!admin && mode === "wallet" && !!r.employeeId && (r.category === "LOHN" || r.partnerRole === "LOHN");
+        return (
         <li key={r.id} className="flex items-start gap-3 px-4 py-3 md:px-5">
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
@@ -71,13 +74,13 @@ export function LedgerList({ rows, mode, showEmployee, admin, reversedIds, branc
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1 text-right">
-            {(mode === "pool" || mode === "both") && r.cashDeltaCents !== 0 && (
+            {(mode === "pool" || mode === "both" || wage) && r.cashDeltaCents !== 0 && (
               <span className="text-sm">
                 <span className="me-1 text-xs text-muted">Kasse (Bar)</span>
                 <Money cents={r.cashDeltaCents} signed className="font-semibold" />
               </span>
             )}
-            {(mode === "pool" || mode === "both") && r.bankDeltaCents !== 0 && (
+            {(mode === "pool" || mode === "both" || wage) && r.bankDeltaCents !== 0 && (
               <span className="text-sm">
                 <span className="me-1 text-xs text-muted">Bankkonto</span>
                 <Money cents={r.bankDeltaCents} signed className="font-semibold" />
@@ -117,7 +120,8 @@ export function LedgerList({ rows, mode, showEmployee, admin, reversedIds, branc
             )}
           </div>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

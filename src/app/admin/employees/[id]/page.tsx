@@ -28,6 +28,10 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
     listBranches(user), listPersons(user),
   ]);
   const m = report.summary.employees[0];
+  // Lohn erhalten (Monat): Auszahlungen aus Kasse/Bank an diesen Mitarbeiter, Stornos gegengerechnet
+  const wageCents = report.entries
+    .filter((r) => r.employeeId === emp.id && (r.category === "LOHN" || r.partnerRole === "LOHN"))
+    .reduce((sum, r) => sum - (r.cashDeltaCents + r.bankDeltaCents), 0);
   const person = { id: emp.id, name: emp.name, role: "EMPLOYEE" as const, isActive: emp.isActive };
 
   return (
@@ -47,12 +51,13 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
                 <p className="text-sm">Saldo vs. Firma: <span className="font-semibold tabular">{formatCents(emp.firmBalanceCents)}</span> <span className="text-muted">(plus = Firma schuldet MA)</span></p>
               </div>
               {m && (
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm tabular sm:grid-cols-5">
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm tabular sm:grid-cols-6">
                   <div><dt className="text-muted">Erhalten</dt><dd>{formatCents(m.allocatedCents)}</dd></div>
                   <div><dt className="text-muted">Belege</dt><dd>{formatCents(m.receiptsCents)}</dd></div>
                   <div><dt className="text-muted">Ausgleich</dt><dd>{formatCents(m.adjustmentsCents)}</dd></div>
                   <div><dt className="text-muted">Einkäufe</dt><dd>{formatCents(m.expensesCents)}</dd></div>
                   <div><dt className="text-muted">Zurück</dt><dd>{formatCents(m.returnedCents)}</dd></div>
+                  <div><dt className="text-muted">Lohn erhalten</dt><dd className="font-semibold">{formatCents(wageCents)}</dd></div>
                 </dl>
               )}
             </div>
