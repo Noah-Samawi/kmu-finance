@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BELEG_DOC_TYPE_LABEL, type BelegDocType } from "@/domain/beleg";
+import type { BelegDocType } from "@/domain/beleg";
 import { formatCents } from "@/domain/money";
 import { splitVat, splitVatFixed } from "@/domain/vat-booking";
 import { EXPENSE_CATEGORIES } from "@/domain/cash";
@@ -66,6 +66,8 @@ export function BelegReview({
   const [fileMime, setFileMime] = useState("image/jpeg");
   const [ocrHint, setOcrHint] = useState("");
   const [ocrBusy, setOcrBusy] = useState(false);
+  const [category, setCategory] = useState("WAREN");
+  const [billTotal, setBillTotal] = useState("");
 
   function apply(b: BelegDetail) {
     setFileMime(b.fileMime);
@@ -78,6 +80,8 @@ export function BelegReview({
     setReceiptNumber(b.receiptNumber ?? "");
     setVatMode(b.vatMode ?? "GROSS");
     setOcrHint(b.ocrStatus === "PENDING" ? "Beleg wird gelesen …" : b.ocrStatus === "FAILED" ? "Automatisches Lesen fehlgeschlagen – bitte manuell ausfüllen oder erneut auslesen" : "");
+    setBillTotal("");
+    setCategory(b.lines?.[0]?.category ?? b.category ?? "WAREN");
     if (b.lines?.length) {
       setLines(b.lines.map((l) => ({
         amount: centsToInput(l.amountCents),
@@ -131,25 +135,50 @@ export function BelegReview({
     } catch { return null; }
   }), [lines, vatMode]);
 
-  async function book() {
-    setError(null);
-    const payloadLines = [];
+  /** Positionen → Buchungszeilen. „Summe laut Bon“ gleicht Cent-Rundung bei Netto-Eingabe aus (max. 3 Cent). */
+  function buildLines(): { lines: { amountCents: number; vatRate: number; category: string; vatCents: number | null }[] } | { error: string } {
+    const out: { amountCents: number; vatRate: number; category: string; vatCents: number | null }[] = [];
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
       const cents = Math.round(Number(l.amount.replace(",", ".")) * 100);
-      if (!Number.isFinite(cents) || cents <= 0) return setError(`Position ${i + 1}: ungültiger Betrag`);
+      if (!Number.isFinite(cents) || cents <= 0) return { error: `Betrag ${i + 1}: bitte eingeben (z. B. 12,50)` };
       const vatCents = l.vat.trim() ? Math.round(Number(l.vat.replace(",", ".")) * 100) : null;
-      if (vatCents !== null && (!Number.isFinite(vatCents) || vatCents < 0)) return setError(`Position ${i + 1}: ungültiger MwSt.-Betrag`);
-      payloadLines.push({ amountCents: cents, vatRate: l.vatRateBp / 100, category: l.category, vatCents });
+      out.push({ amountCents: cents, vatRate: l.vatRateBp / 100, category, vatCents });
     }
+    const wanted = billTotal.trim() ? Math.round(Number(billTotal.replace(",", ".")) * 100) : null;
+    if (wanted !== null) {
+      if (!Number.isFinite(wanted) || wanted <= 0) return { error: "Summe laut Bon ungültig" };
+      const gross = out.map((l, i) => {
+        const sp = l.vatCents !== null ? splitVatFixed(l.amountCents, lines[i].vatRateBp, vatMode, l.vatCents) : splitVat(l.amountCents, lines[i].vatRateBp, vatMode);
+        return sp;
+      });
+      const diff = wanted - gross.reduce((v, g) => v + g.grossCents, 0);
+      if (diff !== 0) {
+        if (vatMode === "NET" && Math.abs(diff) <= 3) {
+          const last = out.length - 1;
+          out[last].vatCents = gross[last].vatCents + diff;
+        } else {
+          return { error: `Die Beträge ergeben ${formatCents(gross.reduce((v, g) => v + g.grossCents, 0))}, laut Bon sind es ${formatCents(wanted)} – bitte prüfen` };
+        }
+      }
+    }
+    return { lines: out };
+  }
+
+  async function book() {
+    setError(null);
     if (!merchant.trim()) return setError("Händler / Belegtext fehlt");
     if (!bookingDate) return setError("Datum fehlt");
+    let built;
+    try { built = buildLines(); } catch (e) { return setError(e instanceof Error ? e.message : "Eingabe prüfen"); }
+    if ("error" in built) return setError(built.error);
+    const payloadLines = built.lines;
     const total = payloadLines.reduce((s, l) => s + l.amountCents, 0);
     const r = await call("POST", `/api/v1/belege/${belegId}/book`, {
       direction, accountKind, branchId: branchId || null, bookingDate,
       amountCents: total, vatRate: payloadLines[0].vatRate, vatMode,
       merchant, description: description || null, receiptNumber: receiptNumber || null,
-      category: payloadLines[0].category, lines: payloadLines,
+      category, lines: payloadLines,
     });
     if (r) {
       onClose();
@@ -234,34 +263,31 @@ export function BelegReview({
                 <input value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} dir="auto" />
               </Field>
               <Field label="Betragsart">
-                <select value={vatMode} onChange={(e) => setVatMode(e.target.value as "GROSS" | "NET")} className={inputCls}>
-                  <option value="GROSS">Brutto inkl. MwSt.</option>
-                  <option value="NET">Netto zzgl. MwSt.</option>
+                <select value={vatMode} onChange={(e) => { setVatMode(e.target.value as "GROSS" | "NET"); setLines((all) => all.map((x) => ({ ...x, vat: "" }))); }} className={inputCls}>
+                  <option value="GROSS">Brutto – Betrag inkl. MwSt.</option>
+                  <option value="NET">Netto – Betrag ohne MwSt.</option>
                 </select>
               </Field>
+
+              {direction === "EXPENSE" && (
+                <Field label="Kategorie">
+                  <select value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
+                    {Object.entries(EXPENSE_CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                </Field>
+              )}
 
               <div className="space-y-3">
                 {lines.map((l, i) => (
                   <div key={i} className="rounded-lg border border-line p-2 space-y-2">
-                    <p className="text-xs font-medium text-muted">Position {i + 1}</p>
-                    <Field label="Betrag (€)">
-                      <input value={l.amount} onChange={(e) => setLines((all) => all.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))}
+                    {lines.length > 1 && <p className="text-xs font-medium text-muted">Betrag {i + 1}</p>}
+                    <Field label={lines.length > 1 ? `Betrag ${i + 1} (€)` : "Betrag (€)"}>
+                      <input value={l.amount} onChange={(e) => setLines((all) => all.map((x, j) => j === i ? { ...x, amount: e.target.value, vat: "" } : x))}
                         inputMode="decimal" placeholder="0,00" className={cx(inputCls, "text-right tabular")} />
                     </Field>
                     <Field label="Steuer %">
-                      <VatSelect value={l.vatRateBp} onChange={(bp) => setLines((all) => all.map((x, j) => j === i ? { ...x, vatRateBp: bp } : x))} />
+                      <VatSelect value={l.vatRateBp} onChange={(bp) => setLines((all) => all.map((x, j) => j === i ? { ...x, vatRateBp: bp, vat: "" } : x))} />
                     </Field>
-                    <Field label="MwSt.-Betrag (€) – optional, wie auf dem Beleg">
-                      <input value={l.vat} onChange={(e) => setLines((all) => all.map((x, j) => j === i ? { ...x, vat: e.target.value } : x))}
-                        inputMode="decimal" placeholder={preview[i] ? centsToInput(preview[i]!.vatCents) : "0,00"} className={cx(inputCls, "text-right tabular")} />
-                    </Field>
-                    {direction === "EXPENSE" && (
-                      <Field label="Kategorie">
-                        <select value={l.category} onChange={(e) => setLines((all) => all.map((x, j) => j === i ? { ...x, category: e.target.value } : x))} className={inputCls}>
-                          {Object.entries(EXPENSE_CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                        </select>
-                      </Field>
-                    )}
                     {preview[i] && (
                       <p className="text-xs text-muted tabular">
                         Netto {formatCents(preview[i]!.netCents)} · MwSt. {formatCents(preview[i]!.vatCents)} · Brutto {formatCents(preview[i]!.grossCents)}
@@ -269,15 +295,26 @@ export function BelegReview({
                     )}
                     {lines.length > 1 && (
                       <button type="button" className="text-xs text-minus underline" onClick={() => setLines((all) => all.filter((_, j) => j !== i))}>
-                        Position entfernen
+                        Entfernen
                       </button>
                     )}
                   </div>
                 ))}
                 <button type="button" className={cx(btn.base, btn.sm, btn.secondary, "w-full")}
-                  onClick={() => setLines((all) => [...all, { amount: "", vatRateBp: 700, category: "WAREN", vat: "" }])}>
-                  + Belegposition hinzufügen / aufteilen
+                  onClick={() => setLines((all) => [...all, { amount: "", vatRateBp: all.some((x) => x.vatRateBp === 1900) ? 700 : 1900, category, vat: "" }])}>
+                  + Zweiter Steuersatz auf dem Beleg (z. B. 7 % und 19 %)
                 </button>
+                {lines.length > 1 && (
+                  <Field label="Summe laut Bon (brutto, optional)">
+                    <input value={billTotal} onChange={(e) => setBillTotal(e.target.value)} inputMode="decimal" placeholder="z. B. 15,68" className={cx(inputCls, "text-right tabular")} />
+                  </Field>
+                )}
+                {preview.every(Boolean) && preview.length > 0 && (
+                  <p className="text-sm font-medium tabular">
+                    Gesamt (Kasse/Bank): {formatCents(preview.reduce((v, x) => v + x!.grossCents, 0))}
+                    {" · "}MwSt. {formatCents(preview.reduce((v, x) => v + x!.vatCents, 0))}
+                  </p>
+                )}
               </div>
 
               <ErrorNote error={error} />
@@ -290,7 +327,7 @@ export function BelegReview({
               </div>
               <p className="text-[10px] text-muted">
                 {direction === "INCOME" ? "Einnahme: + auf Kasse/Bank." : "Ausgabe: − auf Kasse/Bank."}
-                {" "}Danach → Belegablage. Ablageort: {BELEG_DOC_TYPE_LABEL.CASH} etc. unverändert.
+                {" "}Nach dem Speichern liegt der Beleg in der Belegablage (Reiter oben).
               </p>
             </>
           )}
