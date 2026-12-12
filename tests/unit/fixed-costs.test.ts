@@ -29,6 +29,12 @@ describe("Fixkosten: passende Buchung erkennt den Monat als erledigt", () => {
     expect(fixedCostPaidByBooking(miete, rows, [miete])).toBe(true);
   });
 
+  it("Filiale muss zur Buchung passen", () => {
+    const miete: FixedCostRef = { name: "Miete", category: "MIETE", employeeId: null, branchId: "ffm" };
+    expect(fixedCostPaidByBooking(miete, [pay({ category: "MIETE", description: "Miete", branchId: "wi" })], [miete])).toBe(false);
+    expect(fixedCostPaidByBooking(miete, [pay({ category: "MIETE", description: "Miete", branchId: "ffm" })], [miete])).toBe(true);
+  });
+
   it("Einnahmen zählen nicht", () => {
     const miete: FixedCostRef = { name: "Miete", category: "MIETE", employeeId: null };
     const rows = [pay({ category: "MIETE", description: "Miete", bankDeltaCents: 500, cashDeltaCents: 0 })];

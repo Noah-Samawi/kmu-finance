@@ -649,6 +649,8 @@ export const fixedCosts = pgTable("FixedCost", {
   category: text("category"),
   /** gesetzt = Lohnzeile dieser Person */
   employeeId: text("employeeId").references(() => users.id),
+  /** Herkunft: Filiale. Leer = zentral, ohne Filiale. */
+  branchId: text("branchId").references(() => branches.id, { onDelete: "set null" }),
   active: boolean("active").notNull().default(true),
   createdById: text("createdById").notNull().references(() => users.id),
   createdAt: createdAt(),
@@ -662,6 +664,8 @@ export const fixedCostMarks = pgTable("FixedCostMark", {
   tenantId: text("tenantId").notNull().references(() => tenants.id),
   fixedCostId: text("fixedCostId").notNull().references(() => fixedCosts.id, { onDelete: "cascade" }),
   periodMonth: text("periodMonth").notNull(),
+  /** true = Haken für diesen Monat zurückgenommen, Zeile bleibt rot */
+  dismissed: boolean("dismissed").notNull().default(false),
   createdById: text("createdById").notNull().references(() => users.id),
   createdAt: createdAt(),
 }, (t) => [

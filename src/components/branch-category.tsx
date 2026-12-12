@@ -27,31 +27,35 @@ export function BranchSelect({ branches, name = "branchId", value, onChange, def
 const CUSTOM = "__custom";
 
 /** Kategorie: feste Liste (inkl. "Lohn für Mitarbeiter") oder eigene Kategorie als Freitext */
-export function CategoryField({ value, onChange, defaultValue = "WAREN", name = "category", label = "Kategorie" }: {
+export function CategoryField({ value, onChange, defaultValue = "WAREN", name = "category", label = "Kategorie", allowEmpty = false, disabled = false }: {
   value?: string; onChange?: (v: string) => void; defaultValue?: string; name?: string; label?: string;
+  allowEmpty?: boolean; disabled?: boolean;
 }) {
   const [inner, setInner] = useState(defaultValue);
   const current = value ?? inner;
   const set = (v: string) => (onChange ? onChange(v) : setInner(v));
-  const [customMode, setCustomMode] = useState(!isFixedCategory(current));
-  const custom = customMode || !isFixedCategory(current);
+  const [customMode, setCustomMode] = useState(current !== "" && !isFixedCategory(current));
+  const custom = customMode || (current !== "" && !isFixedCategory(current));
   return (
     <Field label={label} hint={custom ? "Eigene Kategorie, 2 bis 40 Zeichen" : undefined}>
       <div className={cx(custom && "flex gap-2")}>
         <select
           value={custom ? CUSTOM : current}
+          disabled={disabled}
           onChange={(e) => {
-            if (e.target.value === CUSTOM) { setCustomMode(true); set(""); } else { setCustomMode(false); set(e.target.value); }
+            if (e.target.value === CUSTOM) { setCustomMode(true); set(""); }
+            else { setCustomMode(false); set(e.target.value); }
           }}
-          className={cx(inputCls, custom && "w-1/2")}
+          className={cx(inputCls, custom && "min-w-0 flex-1")}
           aria-label={label}
         >
+          {allowEmpty && <option value="">— keine —</option>}
           {EXPENSE_CATEGORY_KEYS.map((k) => <option key={k} value={k}>{EXPENSE_CATEGORIES[k]}</option>)}
           <option value={CUSTOM}>Eigene Kategorie (Freitext) …</option>
         </select>
         {custom && (
-          <input value={current} onChange={(e) => set(e.target.value)} required minLength={2} maxLength={40}
-            placeholder="z. B. Reinigung" className={cx(inputCls, "w-1/2")} dir="auto" aria-label="Eigene Kategorie" />
+          <input value={current} onChange={(e) => set(e.target.value)} required={!allowEmpty} minLength={2} maxLength={40} disabled={disabled}
+            placeholder="z. B. Reinigung" className={cx(inputCls, "min-w-0 flex-1")} dir="auto" aria-label="Eigene Kategorie" />
         )}
       </div>
       <input type="hidden" name={name} value={current} />

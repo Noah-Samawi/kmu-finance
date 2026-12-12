@@ -9,6 +9,7 @@ import { formatCents } from "@/domain/money";
 import { monthKey, zoned } from "@/domain/period";
 import { listFixedCosts } from "@/application/fixed-costs";
 import { listPersons } from "@/application/cash/cash";
+import { listBranches } from "@/application/branches/branches";
 import { FixedCostsPanel } from "@/components/fixed-costs-panel";
 import { db } from "@/infrastructure/db/client";
 import { users } from "@/infrastructure/db/schema";
@@ -18,12 +19,13 @@ export const metadata: Metadata = { title: "Übersicht" };
 export default async function DashboardPage() {
   const user = await requireUser("ADMIN");
   const d = await adminDashboard(user);
-  const [fixed, persons] = await Promise.all([
+  const [fixed, persons, branchList] = await Promise.all([
     listFixedCosts(user).catch((e) => {
       console.error("[dashboard] fixed costs", e);
       return { month: monthKey(), rows: [], openExpectedCents: 0, done: 0, total: 0 };
     }),
     listPersons(user).catch(() => []),
+    listBranches(user).catch(() => []),
   ]);
   const monthName = zoned(new Date()).toLocaleDateString("de-DE", { month: "long" });
   const isOwner = user.role === "TENANT_OWNER" || user.role === "ADMIN";
@@ -99,6 +101,7 @@ export default async function DashboardPage() {
           total={fixed.total}
           openExpectedCents={fixed.openExpectedCents}
           persons={persons.filter((p) => p.isActive).map((p) => ({ id: p.id, name: p.name, role: p.role }))}
+          branches={branchList.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.name, city: b.city }))}
         />
       </div>
 

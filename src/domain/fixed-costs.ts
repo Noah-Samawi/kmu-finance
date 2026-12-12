@@ -4,6 +4,8 @@ export interface FixedCostRef {
   name: string;
   category: string | null;
   employeeId: string | null;
+  /** gesetzt = nur Buchungen dieser Filiale */
+  branchId?: string | null;
 }
 
 export interface FixedCostPayment {
@@ -13,6 +15,7 @@ export interface FixedCostPayment {
   description: string | null;
   cashDeltaCents: number;
   bankDeltaCents: number;
+  branchId?: string | null;
 }
 
 export interface FixedCostMonthRow {
@@ -22,10 +25,14 @@ export interface FixedCostMonthRow {
   category: string | null;
   employeeId: string | null;
   personName: string | null;
+  branchId: string | null;
+  branchName: string | null;
   paid: boolean;
   /** true = von Hand abgehakt */
   manual: boolean;
   auto: boolean;
+  /** Haken für diesen Monat zurückgenommen, Zeile bleibt rot */
+  dismissed: boolean;
 }
 
 const fold = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
@@ -46,8 +53,10 @@ export function fixedCostPaidByBooking(
   siblings: FixedCostRef[] = [item],
 ): boolean {
   const name = fold(item.name.trim());
+  const branchOk = (r: FixedCostPayment) => !item.branchId || r.branchId === item.branchId;
   if (item.employeeId) {
     return rows.some((r) => outflow(r)
+      && branchOk(r)
       && r.employeeId === item.employeeId
       && (r.category === "LOHN" || r.partnerRole === "LOHN" || fold(r.description ?? "").includes("lohn")));
   }
@@ -56,7 +65,7 @@ export function fixedCostPaidByBooking(
     ? siblings.filter((s) => !s.employeeId && s.category === item.category).length
     : 0;
   return rows.some((r) => {
-    if (!outflow(r)) return false;
+    if (!outflow(r) || !branchOk(r)) return false;
     if (nameHit(r)) return !item.category || !r.category || r.category === item.category;
     return sameCategory === 1 && !!item.category && r.category === item.category;
   });
