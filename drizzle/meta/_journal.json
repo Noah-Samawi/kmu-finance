@@ -127,6 +127,13 @@
       "when": 1795000000000,
       "tag": "0017_belege",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795100000000,
+      "tag": "0018_fixed_costs",
+      "breakpoints": true
     }
   ]
 }

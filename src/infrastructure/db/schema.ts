@@ -639,6 +639,35 @@ export const bankTransactions = pgTable("BankTransaction", {
   createdAt: createdAt(),
 }, (t) => [index("BankTx_tenant_date_idx").on(t.tenantId, t.bookingDate)]);
 
+/** Monatliche Fixkosten-Liste (einmal angelegt, jeden Monat erneut). Lohn: eine Zeile pro Person. */
+export const fixedCosts = pgTable("FixedCost", {
+  id: id(),
+  tenantId: text("tenantId").notNull().references(() => tenants.id),
+  companyId: text("companyId").notNull().references(() => companies.id),
+  name: text("name").notNull(),
+  expectedCents: integer("expectedCents"),
+  category: text("category"),
+  /** gesetzt = Lohnzeile dieser Person */
+  employeeId: text("employeeId").references(() => users.id),
+  active: boolean("active").notNull().default(true),
+  createdById: text("createdById").notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  index("FixedCost_tenant_idx").on(t.tenantId, t.active),
+]);
+
+/** Manuell abgehakt für einen Monat (YYYY-MM). Ohne Zeile zählt nur eine passende Buchung. */
+export const fixedCostMarks = pgTable("FixedCostMark", {
+  id: id(),
+  tenantId: text("tenantId").notNull().references(() => tenants.id),
+  fixedCostId: text("fixedCostId").notNull().references(() => fixedCosts.id, { onDelete: "cascade" }),
+  periodMonth: text("periodMonth").notNull(),
+  createdById: text("createdById").notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("FixedCostMark_cost_month_key").on(t.fixedCostId, t.periodMonth),
+]);
+
 export type Role = (typeof roleEnum.enumValues)[number];
 export type LedgerType = (typeof ledgerTypeEnum.enumValues)[number];
 export type InvoiceStatus = (typeof invoiceStatusEnum.enumValues)[number];

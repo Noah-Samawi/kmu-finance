@@ -6,7 +6,10 @@ import { adminDashboard } from "@/application/dashboard";
 import { ButtonLink, Empty, Money, PageHeader, Section } from "@/components/ui";
 import { LedgerList } from "@/components/ledger-list";
 import { formatCents } from "@/domain/money";
-import { zoned } from "@/domain/period";
+import { monthKey, zoned } from "@/domain/period";
+import { listFixedCosts } from "@/application/fixed-costs";
+import { listPersons } from "@/application/cash/cash";
+import { FixedCostsPanel } from "@/components/fixed-costs-panel";
 import { db } from "@/infrastructure/db/client";
 import { users } from "@/infrastructure/db/schema";
 
@@ -15,6 +18,13 @@ export const metadata: Metadata = { title: "Übersicht" };
 export default async function DashboardPage() {
   const user = await requireUser("ADMIN");
   const d = await adminDashboard(user);
+  const [fixed, persons] = await Promise.all([
+    listFixedCosts(user).catch((e) => {
+      console.error("[dashboard] fixed costs", e);
+      return { month: monthKey(), rows: [], openExpectedCents: 0, done: 0, total: 0 };
+    }),
+    listPersons(user).catch(() => []),
+  ]);
   const monthName = zoned(new Date()).toLocaleDateString("de-DE", { month: "long" });
   const isOwner = user.role === "TENANT_OWNER" || user.role === "ADMIN";
   const totp = isOwner
@@ -78,6 +88,18 @@ export default async function DashboardPage() {
           <p className="mt-1 text-xl font-semibold tabular">{d.pendingReceipts}</p>
           <p className="text-sm text-muted">bereits vom Guthaben abgezogen</p>
         </Link>
+      </div>
+
+      <div className="mb-6">
+        <FixedCostsPanel
+          monthLabel={monthName}
+          month={fixed.month}
+          rows={fixed.rows}
+          done={fixed.done}
+          total={fixed.total}
+          openExpectedCents={fixed.openExpectedCents}
+          persons={persons.filter((p) => p.isActive).map((p) => ({ id: p.id, name: p.name, role: p.role }))}
+        />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
