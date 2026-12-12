@@ -2,7 +2,7 @@
 //  - Stornieren: GoBD-Gegenbuchung (heute), Original bleibt sichtbar als "storniert".
 //  - Löschen:   Gegenbuchung am Buchungstag des Originals; Original + Storno verschwinden aus allen Ansichten,
 //               Kontostände sind sofort korrigiert. Im Hauptbuch und Protokoll bleibt alles erhalten.
-//  - Ändern:    wie Löschen, zusätzlich eine Ersatzbuchung (Betrag/Zweck/Filiale/Person/Gesellschafter-Art/MwSt.).
+//  - Ändern:    wie Löschen, zusätzlich eine Ersatzbuchung (Betrag/Zweck/Datum/Filiale/Person/Gesellschafter-Art/MwSt.).
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/infrastructure/db/client";
@@ -13,6 +13,7 @@ import { notFound, rule } from "@/domain/errors";
 import { DIRECTLY_REVERSIBLE, LEDGER_LABEL, deltasFor, entryAmount, rescaleDeltas, reversalDeltas, type Deltas } from "@/domain/ledger";
 import type { PartnerKind } from "@/domain/partner";
 import { splitVat, vatLedgerSign } from "@/domain/vat-booking";
+import { dateInputToDate, todayKey } from "@/domain/period";
 import { editEntrySchema } from "@/lib/validation/schemas";
 import { requireRole, tid, type Ctx } from "../context";
 import { audit, bankBalance, cashBalance, claimBalance, insertEntry, insufficient, partnerBalance, walletBalance } from "../ledger-service";
@@ -127,7 +128,7 @@ async function loadAssignablePerson(tx: Tx, tenantId: string, personId: string) 
   return p;
 }
 
-/** Ändern: Betrag, Zweck, Filiale, Person, Gesellschafter-Art und/oder MwSt. (Storno + Ersatzbuchung am selben Tag) */
+/** Ändern: Betrag, Zweck, Datum, Filiale, Person, Gesellschafter-Art und/oder MwSt. (Storno + Ersatzbuchung) */
 export async function editLedgerEntry(ctx: Ctx, entryId: string, input: z.infer<typeof editEntrySchema>) {
   requireRole(ctx, "ADMIN");
   const tenantId = tid(ctx);
@@ -196,6 +197,10 @@ export async function editLedgerEntry(ctx: Ctx, entryId: string, input: z.infer<
       throw rule("Kapitalrückzahlung/Gewinnanteil nicht aus Budget – bitte Kasse oder Bank wählen bzw. neu buchen");
     }
 
+    if (input.bookingDate && input.bookingDate > todayKey()) throw rule("Buchungsdatum darf nicht in der Zukunft liegen");
+    const bookingDate = input.bookingDate ? dateInputToDate(input.bookingDate) : orig.bookingDate;
+    const dateChanged = !!input.bookingDate && input.bookingDate !== todayKey(orig.bookingDate);
+
     const branchId = input.branchId === undefined ? orig.branchId : await assertBranch(tx, tenantId, input.branchId);
     const purpose = input.description ?? booking?.purpose ?? orig.description ?? "";
     const description = booking
@@ -225,7 +230,8 @@ export async function editLedgerEntry(ctx: Ctx, entryId: string, input: z.infer<
       && partnerRole === (orig.partnerRole ?? null)
       && type === orig.type
       && (vatRate ?? null) === (orig.vatRate ?? null)
-      && vatCents === (orig.vatCents ?? 0);
+      && vatCents === (orig.vatCents ?? 0)
+      && !dateChanged;
     if (unchanged) throw rule("Keine Änderung – Werte sind gleich");
 
     // Netto-Wirkung auf Kasse/Bank; Personenkonten je betroffenem Konto prüfen
@@ -241,7 +247,7 @@ export async function editLedgerEntry(ctx: Ctx, entryId: string, input: z.infer<
     const rev = await insertReversal(tx, ctx, tenantId, orig, `Geändert – ${input.reason}`, orig.bookingDate);
     const repl = await insertEntry(tx, ctx, tenantId, {
       type, ...newD, employeeId, category, batchId: orig.batchId,
-      branchId, bookingDate: orig.bookingDate, description,
+      branchId, bookingDate, description,
       vatRate, vatCents, vatMode, partnerRole,
     });
     const att = await tx.query.ledgerAttachments.findFirst({ where: eq(ledgerAttachments.ledgerEntryId, orig.id) });
@@ -254,7 +260,7 @@ export async function editLedgerEntry(ctx: Ctx, entryId: string, input: z.infer<
       await tx.insert(partnerBookings).values({
         tenantId, companyId: booking.companyId ?? repl.companyId, partnerId: booking.partnerId, kind: booking.kind, source: booking.source, amountCents: newAmount,
         purpose: purpose.trim(), receiptKey: booking.receiptKey, receiptMime: booking.receiptMime, receiptName: booking.receiptName,
-        bookingDate: booking.bookingDate, ledgerEntryId: repl.id, createdById: booking.createdById,
+        bookingDate, ledgerEntryId: repl.id, createdById: booking.createdById,
       });
     }
     const [c] = await tx.insert(ledgerCorrections).values({
@@ -264,10 +270,10 @@ export async function editLedgerEntry(ctx: Ctx, entryId: string, input: z.infer<
     await audit(tx, ctx, "ledger.edited", "LedgerEntry", orig.id, {
       correctionId: c.id, replacementId: repl.id, reason: input.reason,
       before: {
-        amountCents: oldAmount, description: orig.description, branchId: orig.branchId,
+        amountCents: oldAmount, description: orig.description, bookingDate: todayKey(orig.bookingDate), branchId: orig.branchId,
         personId: orig.employeeId, partnerRole: orig.partnerRole, type: orig.type,
       },
-      after: { amountCents: newAmount, description, branchId, personId: employeeId, partnerRole, type },
+      after: { amountCents: newAmount, description, bookingDate: todayKey(bookingDate), branchId, personId: employeeId, partnerRole, type },
     });
     return {
       entry: repl, previousAmountCents: oldAmount,

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { LedgerRow } from "@/application/reports/reports";
 import { LEDGER_LABEL } from "@/domain/ledger";
-import { fmtDateTime } from "@/domain/period";
+import { fmtDateTime, todayKey } from "@/domain/period";
 import { DIRECTLY_REVERSIBLE, entryAmount } from "@/domain/ledger";
 import { formatCents } from "@/domain/money";
 import { categoryLabel, entryLabel } from "@/domain/cash";
@@ -113,6 +113,7 @@ export function LedgerList({ rows, mode, showEmployee, admin, reversedIds, branc
             {admin && DIRECTLY_REVERSIBLE.includes(r.type) && !reversed.has(r.id) && !r.closingId && (
               <EntryActions
                 id={r.id} amountCents={entryAmount(r)} description={r.description ?? ""}
+                bookingDate={todayKey(new Date(r.bookingDate))}
                 branchId={r.branchId} branches={branches}
                 persons={persons} personId={r.employeeId} partnerRole={r.partnerRole}
                 canEdit={!r.receiptId} editHint={r.receiptId ? "Beleg-Buchung: über Belege prüfen korrigieren" : undefined}

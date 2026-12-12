@@ -6,7 +6,7 @@ import { LEDGER_LABEL, DIRECTLY_REVERSIBLE, entryAmount } from "@/domain/ledger"
 import { categoryLabel, entryLabel } from "@/domain/cash";
 import { openingFromClosing, withRunningBalance, type CashbookAccount } from "@/domain/cashbook";
 import { formatCents } from "@/domain/money";
-import { fmtDate } from "@/domain/period";
+import { fmtDate, todayKey } from "@/domain/period";
 import { Empty, Money, Pill } from "./ui";
 import { EntryActions } from "./entry-actions";
 import { AttachBelegButton, DetachBelegButton } from "./attach-beleg";
@@ -116,6 +116,7 @@ export function CashbookTable({
                   {admin && DIRECTLY_REVERSIBLE.includes(r.type) && !reversed.has(r.id) && !r.closingId && (
                     <EntryActions
                       id={r.id} amountCents={entryAmount(r)} description={r.description ?? ""}
+                      bookingDate={todayKey(new Date(r.bookingDate))}
                       branchId={r.branchId} branches={branches}
                       persons={persons} personId={r.employeeId} partnerRole={r.partnerRole}
                       canEdit={!r.receiptId} editHint={r.receiptId ? "Beleg-Buchung: über Belege prüfen korrigieren" : undefined}

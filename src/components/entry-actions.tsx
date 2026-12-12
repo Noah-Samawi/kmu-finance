@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { formatCents, parseEuroToCents } from "@/domain/money";
+import { todayKey } from "@/domain/period";
 import { BranchSelect, type BranchOption } from "./branch-category";
 import { PersonSelect, type PersonOption } from "./cash-forms";
 import { PartnerRoleField } from "./vat-fields";
@@ -10,10 +11,10 @@ import { ErrorNote, useApi } from "./use-api";
 
 /**
  * Drei Admin-Aktionen je Buchung:
- *  Ändern (Betrag/Zweck/Filiale/Person/Gesellschafter-Art) · Stornieren · Löschen.
+ *  Ändern (Betrag/Zweck/Datum/Filiale/Person/Gesellschafter-Art) · Stornieren · Löschen.
  */
-export function EntryActions({ id, amountCents, description, branchId, branches, persons, personId, partnerRole, canEdit = true, editHint }: {
-  id: string; amountCents: number; description: string; branchId?: string | null; branches?: BranchOption[];
+export function EntryActions({ id, amountCents, description, bookingDate, branchId, branches, persons, personId, partnerRole, canEdit = true, editHint }: {
+  id: string; amountCents: number; description: string; bookingDate?: string | null; branchId?: string | null; branches?: BranchOption[];
   persons?: PersonOption[]; personId?: string | null; partnerRole?: "FIRMA" | "PRIVAT" | "GEWINN" | "LOHN" | null;
   canEdit?: boolean; editHint?: string;
 }) {
@@ -21,6 +22,7 @@ export function EntryActions({ id, amountCents, description, branchId, branches,
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState(formatCents(amountCents).replace(/[^\d,.-]/g, ""));
   const [text, setText] = useState(description);
+  const [date, setDate] = useState(bookingDate ?? "");
   const [branch, setBranch] = useState(branchId ?? "");
   const [person, setPerson] = useState(personId ?? "");
   const [role, setRole] = useState<"" | "FIRMA" | "PRIVAT" | "GEWINN" | "LOHN">(partnerRole ?? "");
@@ -62,11 +64,14 @@ export function EntryActions({ id, amountCents, description, branchId, branches,
           try { cents = parseEuroToCents(amount); } catch { return setError("Ungültiger Betrag"); }
           if (!Number.isInteger(cents) || cents <= 0) return setError("Betrag muss größer als 0 sein");
           if (isPartner && !role) return setError("Bitte Art der Gesellschafter-Buchung wählen");
+          if (bookingDate && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return setError("Datum fehlt");
+          if (date && date > todayKey()) return setError("Buchungsdatum darf nicht in der Zukunft liegen");
           const personChanged = (personId ?? "") !== person;
           const roleChanged = (partnerRole ?? "") !== role;
           const r = await call("POST", `/api/v1/ledger/${id}/edit`, {
             amountCents: cents === amountCents ? undefined : cents,
             description: text.trim() === description.trim() ? undefined : text.trim(),
+            bookingDate: bookingDate && date !== bookingDate ? date : undefined,
             branchId: (branchId ?? "") === branch ? undefined : branch || null,
             personId: personChanged ? (person || null) : undefined,
             partnerRole: roleChanged || (isPartner && personChanged) ? (role || null) : undefined,
@@ -80,6 +85,11 @@ export function EntryActions({ id, amountCents, description, branchId, branches,
           <Field label="Verwendungszweck">
             <input value={text} onChange={(e) => setText(e.target.value)} className={inputCls} dir="auto" />
           </Field>
+          {bookingDate && (
+            <Field label="Datum">
+              <input type="date" value={date} max={todayKey()} required onChange={(e) => setDate(e.target.value)} className={inputCls} />
+            </Field>
+          )}
           <BranchSelect branches={branches} value={branch} onChange={setBranch} />
           {persons && persons.length > 0 && (
             <PersonSelect persons={persons} value={person} onChange={(id) => { setPerson(id); if (!persons.find((p) => p.id === id && p.role === "PARTNER")) setRole(""); }} />

@@ -132,7 +132,8 @@ export async function recordDailyIncome(ctx: Ctx, input: z.infer<typeof dailyInc
         vatRate: vat.vatRate || null, vatCents: vatLedgerSign("INCOME", vat.vatCents), vatMode: vat.vatRate ? vat.mode : null,
         description: [input.description, ACCOUNT_LABEL[p.account],
           vat.vatRate ? `${vat.vatRate / 100} % MwSt.` : "ohne MwSt.",
-          vat.vatCents ? `MwSt. ${formatCents(vat.vatCents)}` : null].filter(Boolean).join(" · "),
+          vat.vatCents ? `MwSt. ${formatCents(vat.vatCents)}` : null,
+          input.receiptNumber ? `Beleg-Nr. ${input.receiptNumber}` : null].filter(Boolean).join(" · "),
       }));
     }
     const cashCents = parts.filter((p) => p.account === "CASH").reduce((s, p) => s + splitVat(p.amountCents, p.vatRateBp, vatMode).grossCents, 0);
@@ -240,6 +241,7 @@ export async function recordExpense(ctx: Ctx, input: z.infer<typeof expenseSchem
           `aus ${FUND_LABEL[input.fund]}`,
           person && (isPartnerPayout || isWage ? `an ${person.name}` : input.fund !== "BUDGET" && `durch ${person.name}`),
           !isPartnerPayout && !isWage && p.vat.vatCents ? `inkl. ${p.vat.vatRate / 100} % MwSt.` : null,
+          input.receiptNumber ? `Beleg-Nr. ${input.receiptNumber}` : null,
         ].filter(Boolean).join(" · "),
       }));
     }

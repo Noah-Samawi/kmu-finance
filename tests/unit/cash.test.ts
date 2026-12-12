@@ -6,7 +6,7 @@ import {
 import { deltasFor, DIRECTLY_REVERSIBLE } from "@/domain/ledger";
 import { allowedSources, partnerPosting } from "@/domain/partner";
 import { buildPersonReport, type PersonLedgerRow } from "@/domain/person-report";
-import { balanceCorrectionSchema, dailyIncomeSchema, expenseSchema, partnerBookSchema } from "@/lib/validation/schemas";
+import { balanceCorrectionSchema, dailyIncomeSchema, editEntrySchema, expenseSchema, partnerBookSchema } from "@/lib/validation/schemas";
 
 const day = (d: number) => new Date(Date.UTC(2026, 9, d, 10));
 let n = 0;
@@ -73,7 +73,8 @@ describe("Kasse & Bank – Tageseinnahme", () => {
       bookingDate: "2026-10-17", rateAPercent: 7, rateBPercent: 19,
       cashACents: "850,50", cashBCents: "100", bankACents: "", description: "Tageseinnahme",
     });
-    expect(v).toMatchObject({ cashACents: 85_050, cashBCents: 10_000, bankACents: null, rateAPercent: 7, vatMode: "GROSS" });
+    expect(v).toMatchObject({ cashACents: 85_050, cashBCents: 10_000, bankACents: null, rateAPercent: 7, vatMode: "GROSS", receiptNumber: null });
+    expect(dailyIncomeSchema.parse({ bookingDate: "2026-10-17", cashACents: "1", description: "x1", receiptNumber: "  4521 " }).receiptNumber).toBe("4521");
     expect(() => dailyIncomeSchema.parse({ bookingDate: "2026-10-17", cashACents: "-5", description: "x1" })).toThrow();
   });
 });
@@ -110,6 +111,9 @@ describe("Betriebsausgaben (Gastro)", () => {
   it("Kategorie ist Pflicht und wird lesbar ausgegeben", () => {
     expect(() => expenseSchema.parse({ fund: "CASH", amountCents: "10", purpose: "Metro" })).toThrow(/Kategorie/);
     expect(expenseSchema.parse({ fund: "CASH", category: "WAREN", amountCents: "49,90", purpose: "Metro" }).amountCents).toBe(4_990);
+    expect(expenseSchema.parse({ fund: "CASH", category: "WAREN", amountCents: "10", purpose: "Metro", receiptNumber: "RE-14" }).receiptNumber).toBe("RE-14");
+    expect(editEntrySchema.parse({ reason: "falsches Datum", bookingDate: "2026-11-30" }).bookingDate).toBe("2026-11-30");
+    expect(() => editEntrySchema.parse({ reason: "falsches Datum", bookingDate: "30.11.2026" })).toThrow();
     expect(categoryLabel("GETRAENKE")).toBe("Getränke");
     expect(categoryLabel(null)).toBe("Ohne Kategorie");
   });

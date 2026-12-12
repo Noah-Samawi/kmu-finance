@@ -30,6 +30,7 @@ export const POST = route(["ADMIN"], async ({ req, ctx }) => {
     amountBCents: String(form.get("amountB") ?? form.get("amountBCents") ?? ""),
     amountCents: String(form.get("amount") ?? form.get("amountCents") ?? ""),
     purpose: String(form.get("purpose") ?? ""),
+    receiptNumber: form.get("receiptNumber") || null,
     bookingDate: form.get("bookingDate") || undefined,
     personId: form.get("personId") || undefined,
     branchId: form.get("branchId") || null,

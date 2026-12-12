@@ -311,6 +311,8 @@ export const dailyIncomeSchema = z.object({
   bankACents: optionalAmount,
   bankBCents: optionalAmount,
   description: z.string().trim().min(2, "Wofür? fehlt").max(300),
+  /** optional, wird an den Buchungstext gehängt und ist so suchbar */
+  receiptNumber: z.string().trim().max(80).optional().nullable().transform((v) => v || null),
   branchId,
   vatMode: vatModeField,
 });
@@ -326,6 +328,8 @@ export const expenseSchema = z.object({
   /** Legacy: einzelner Betrag + Satz */
   amountCents: optionalAmount,
   purpose: z.string().trim().min(3, "Wofür? / Begründung fehlt").max(500),
+  /** optional, wird an den Buchungstext gehängt und ist so suchbar */
+  receiptNumber: z.string().trim().max(80).optional().nullable().transform((v) => v || null),
   bookingDate: dateStr.optional(),
   personId,
   branchId,
@@ -343,10 +347,12 @@ export const expenseSchema = z.object({
 /** Buchung löschen (aus allen Ansichten entfernen, Kontostand neu) */
 export const removeEntrySchema = z.object({ reason: z.string().trim().min(3, "Grund fehlt (mind. 3 Zeichen)").max(300) });
 
-/** Buchung ändern: Betrag, Zweck, Filiale, Person und/oder Gesellschafter-Art */
+/** Buchung ändern: Betrag, Zweck, Datum, Filiale, Person und/oder Gesellschafter-Art */
 export const editEntrySchema = z.object({
   amountCents: optionalAmount,
   description: z.string().trim().min(2).max(300).optional().nullable().transform((v) => v || null),
+  /** nur mitschicken, wenn das Buchungsdatum korrigiert wird */
+  bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum im Format JJJJ-MM-TT").optional(),
   reason: z.string().trim().min(3, "Grund der Änderung fehlt (mind. 3 Zeichen)").max(300),
   branchId: z.string().trim().max(64).optional().nullable(),
   personId: z.string().trim().max(64).optional().nullable(),
@@ -355,9 +361,9 @@ export const editEntrySchema = z.object({
   vatRate: vatRateField.optional(),
   vatMode: z.enum(["GROSS", "NET"]).optional(),
 }).refine(
-  (v) => v.amountCents !== null || v.description !== null || v.branchId !== undefined
+  (v) => v.amountCents !== null || v.description !== null || v.bookingDate !== undefined || v.branchId !== undefined
     || v.personId !== undefined || v.partnerRole !== undefined || v.vatRate !== undefined,
-  "Bitte Betrag, Verwendungszweck, Filiale, Person oder MwSt. ändern",
+  "Bitte Betrag, Verwendungszweck, Datum, Filiale, Person oder MwSt. ändern",
 );
 
 export const branchSchema = z.object({

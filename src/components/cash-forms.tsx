@@ -146,6 +146,7 @@ export function DailyIncomeForm({ today, branches }: {
         bankACents: bankA || null,
         bankBCents: bankB || null,
         description: f.description,
+        receiptNumber: f.receiptNumber || null,
         branchId: f.branchId || null,
         vatMode,
       });
@@ -157,6 +158,7 @@ export function DailyIncomeForm({ today, branches }: {
         ].filter(Boolean).join(" "));
         resetAmounts();
         (form.elements.namedItem("description") as HTMLInputElement).value = "";
+        (form.elements.namedItem("receiptNumber") as HTMLInputElement).value = "";
         setTick((t) => t + 1);
       }
     }}>
@@ -226,6 +228,9 @@ export function DailyIncomeForm({ today, branches }: {
       </p>
 
       <Field label="Wofür?"><input name="description" required minLength={2} defaultValue="Tageseinnahme" className={inputCls} dir="auto" /></Field>
+      <Field label="Beleg-Nr. / Rechnungs-Nr. (optional)">
+        <input name="receiptNumber" maxLength={80} placeholder="z. B. 4521" className={inputCls} />
+      </Field>
       <BranchSelect branches={branches} />
       <ErrorNote error={error} />
       {done && <p className="text-sm font-medium text-ledger">{done}</p>}
@@ -431,6 +436,9 @@ export function ExpenseForm({ today, persons, preset, funds = ["CASH", "BANK"], 
       </p>
       <Field label={file ? "Wofür?" : `Wofür? / Begründung (ohne Beleg mind. ${REASON_MIN_WITHOUT_RECEIPT} Zeichen)`}>
         <input name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)} required minLength={3} placeholder="z. B. Metro – Fleisch und Gemüse" className={inputCls} dir="auto" />
+      </Field>
+      <Field label="Beleg-Nr. / Rechnungs-Nr. (optional)">
+        <input name="receiptNumber" maxLength={80} placeholder="z. B. RE-2026-014" className={inputCls} />
       </Field>
       <div className="grid gap-3 sm:grid-cols-2">
         {fund === "BUDGET" && !preset
