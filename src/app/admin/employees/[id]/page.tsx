@@ -12,20 +12,27 @@ import { monthKey, todayKey } from "@/domain/period";
 import { getPersonnelFile } from "@/application/hr/hr";
 import { listBranches } from "@/application/branches/branches";
 import { listPersons } from "@/application/cash/cash";
+import { getTimeMonth } from "@/application/hr/time";
+import { AbsencePanel, TimePanel } from "@/components/time-tracking";
 import { AllocationForm } from "../../pool/pool-forms";
 import { EmployeeManageActions, WalletActions } from "../employee-forms";
 import { HrPanel } from "../hr-panel";
 
 export const metadata: Metadata = { title: "Mitarbeiterkonto" };
 
-export default async function EmployeePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EmployeePage({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams: Promise<{ zeit?: string }>;
+}) {
   const user = await requireUser("ADMIN");
   const { id } = await params;
+  const sp = await searchParams;
   const today = todayKey();
-  const from = `${monthKey()}-01`;
-  const [emp, pool, report, hr, branches, persons] = await Promise.all([
+  const thisMonth = monthKey();
+  const from = `${thisMonth}-01`;
+  const timeMonth = sp.zeit && /^\d{4}-\d{2}$/.test(sp.zeit) && sp.zeit <= thisMonth ? sp.zeit : thisMonth;
+  const [emp, pool, report, hr, branches, persons, time] = await Promise.all([
     getEmployee(user, id), poolOverview(user), getSummary(user, from, today, id), getPersonnelFile(user, id),
-    listBranches(user), listPersons(user),
+    listBranches(user), listPersons(user), getTimeMonth(user, id, timeMonth),
   ]);
   const m = report.summary.employees[0];
   // Lohn erhalten (Monat): Auszahlungen aus Kasse/Bank an diesen Mitarbeiter, Stornos gegengerechnet
@@ -86,6 +93,14 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
           </Section>
         </div>
       </div>
+      <div id="zeit" className="mt-6 scroll-mt-4">
+        <Section title="Zeiterfassung" flush>
+          <TimePanel employeeId={emp.id} data={time} currentMonth={thisMonth} />
+        </Section>
+      </div>
+      <Section title="Urlaub & Krank" className="mt-6">
+        <AbsencePanel employeeId={emp.id} absences={time.absences} year={time.year} />
+      </Section>
       <Section title="Digitale Personalakte" className="mt-6">
         <HrPanel employeeId={emp.id} profile={hr.profile as Record<string, unknown> | null} documents={hr.documents} payslips={hr.payslips} />
       </Section>

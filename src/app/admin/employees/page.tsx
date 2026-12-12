@@ -7,18 +7,28 @@ import { poolOverview } from "@/application/pool/pool";
 import { Empty, Money, PageHeader, Pill, Section } from "@/components/ui";
 import { formatCents } from "@/domain/money";
 import { fmtDateTime } from "@/domain/period";
+import { todayOverview } from "@/application/hr/time";
+import { TodayPanel } from "@/components/time-tracking";
+import { dateLabel } from "@/domain/time-tracking";
 import { CreateEmployeeForm, EmployeeManageActions, ResetBudgetButton } from "./employee-forms";
 
 export const metadata: Metadata = { title: "Mitarbeiter" };
 
 export default async function EmployeesPage() {
   const user = await requireUser("ADMIN");
-  const [employees, branches, pool] = await Promise.all([
-    listEmployees(user), listBranches(user), poolOverview(user),
+  const [employees, branches, pool, today] = await Promise.all([
+    listEmployees(user), listBranches(user), poolOverview(user), todayOverview(user),
   ]);
+  const present = today.rows.filter((r) => r.state !== "OFF").length;
   return (
     <>
       <PageHeader title="Mitarbeiter" subtitle="Stammdaten, Personalakte, Lohnauszahlung – Login nur für Außendienst mit Budget" />
+      {today.rows.length > 0 && (
+        <Section title={`Heute, ${dateLabel(today.today)}`} className="mb-6" flush
+          actions={<span className="text-sm text-muted">{present} von {today.rows.length} da</span>}>
+          <TodayPanel rows={today.rows} pending={today.pending} />
+        </Section>
+      )}
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <Section flush>
           {employees.length === 0 ? <Empty title="Noch keine Mitarbeiter">Lege rechts den ersten Mitarbeiter an (Login optional).</Empty> : (

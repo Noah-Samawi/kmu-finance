@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant, lockTenantLedger } from "@/infrastructure/db/tenant-tx";
-import { employeeProfiles, hrDocuments, ledgerEntries, memberships, users } from "@/infrastructure/db/schema";
+import { absences, employeeProfiles, hrDocuments, ledgerEntries, memberships, timeEntries, users } from "@/infrastructure/db/schema";
 import { destroyAllSessionsOfUser, hashPassword } from "@/infrastructure/auth/session";
 import { conflict, notFound, rule } from "@/domain/errors";
 import { ACCOUNT_LABEL } from "@/domain/accounts";
@@ -155,10 +155,17 @@ export async function deleteEmployee(ctx: Ctx, employeeId: string, confirmName: 
     if (confirmName.trim() !== e.name) throw rule(`Zur Bestätigung bitte den Namen „${e.name}“ eintippen`);
     const [cnt] = await tx.select({ n: sql<number>`count(*)::int` }).from(ledgerEntries)
       .where(and(eq(ledgerEntries.tenantId, tenantId), eq(ledgerEntries.employeeId, employeeId)));
-    if (cnt.n > 0) {
+    // Arbeitszeiten, Urlaub und Krank müssen aufbewahrt werden (§ 16 ArbZG): dann ebenfalls nur deaktivieren
+    const [times] = await tx.select({ n: sql<number>`count(*)::int` }).from(timeEntries)
+      .where(and(eq(timeEntries.tenantId, tenantId), eq(timeEntries.employeeId, employeeId)));
+    const [away] = await tx.select({ n: sql<number>`count(*)::int` }).from(absences)
+      .where(and(eq(absences.tenantId, tenantId), eq(absences.employeeId, employeeId)));
+    if (cnt.n > 0 || times.n > 0 || away.n > 0) {
       await tx.update(users).set({ isActive: false, canLogin: false }).where(eq(users.id, employeeId));
       await destroyAllSessionsOfUser(employeeId);
-      await audit(tx, ctx, "employee.deactivated", "User", employeeId, { reason: "Löschen mit vorhandenen Buchungen" });
+      await audit(tx, ctx, "employee.deactivated", "User", employeeId, {
+        reason: cnt.n > 0 ? "Löschen mit vorhandenen Buchungen" : "Löschen mit vorhandenen Arbeitszeiten",
+      });
       return { deleted: false, deactivated: true, name: e.name, bookings: cnt.n };
     }
     await tx.delete(users).where(eq(users.id, employeeId));

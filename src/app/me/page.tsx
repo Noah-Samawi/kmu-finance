@@ -6,17 +6,26 @@ import { btn, cx, Section } from "@/components/ui";
 import { Bon } from "@/components/bon";
 import { LedgerList } from "@/components/ledger-list";
 import { fmtDateTime, todayKey } from "@/domain/period";
+import { getTimeMonth } from "@/application/hr/time";
+import { ClockCard } from "@/components/time-tracking";
 import { CashExpenseForm } from "./cash/cash-form";
 
 export const metadata: Metadata = { title: "Mein Konto" };
 
 export default async function MePage() {
   const user = await requireUser("EMPLOYEE");
-  const d = await employeeOverview(user);
+  const [d, time] = await Promise.all([
+    employeeOverview(user),
+    getTimeMonth(user, user.userId).catch((e) => {
+      console.error("[me] time", e);
+      return null;
+    }),
+  ]);
   const t = d.today;
 
   return (
     <div className="space-y-5">
+      {time && <ClockCard state={time.state} current={time.current} absentToday={time.absentToday} />}
       <Bon
         tenant={user.tenantName ?? ""}
         stamp={fmtDateTime(new Date())}

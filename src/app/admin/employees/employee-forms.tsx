@@ -154,7 +154,7 @@ export function EmployeeManageActions({ id, name, isActive, cashCents = 0, bankC
           if (f.confirm.trim() !== name) return setError(`Bitte exakt „${name}“ eintippen`);
           if (await call("DELETE", `/api/v1/employees/${id}`, { confirm: f.confirm })) setMode(null);
         }}>
-          <p className="text-sm">Mitarbeiter <strong>{name}</strong> löschen? Mit vorhandenen Buchungen wird nur deaktiviert (GoBD).</p>
+          <p className="text-sm">Mitarbeiter <strong>{name}</strong> löschen? Mit vorhandenen Buchungen oder Arbeitszeiten wird nur deaktiviert.</p>
           <Field label={`Zur Bestätigung „${name}“ eintippen`}>
             <input name="confirm" required autoComplete="off" className={inputCls} />
           </Field>

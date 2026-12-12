@@ -674,6 +674,54 @@ export const fixedCostMarks = pgTable("FixedCostMark", {
   uniqueIndex("FixedCostMark_cost_month_key").on(t.fixedCostId, t.periodMonth),
 ]);
 
+// ---------------------------------------------------------------------
+// ZEITERFASSUNG, URLAUB, KRANK
+// ---------------------------------------------------------------------
+/** Eine Schicht: Kommen, Gehen, Pause. Zeiten sind auf volle Minuten gekürzt. */
+export const timeEntries = pgTable("TimeEntry", {
+  id: id(),
+  tenantId: text("tenantId").notNull().references(() => tenants.id),
+  companyId: text("companyId").references(() => companies.id),
+  employeeId: text("employeeId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  startAt: timestamp("startAt", { withTimezone: true }).notNull(),
+  /** null = noch da (oder Gehen vergessen) */
+  endAt: timestamp("endAt", { withTimezone: true }),
+  breakMinutes: integer("breakMinutes").notNull().default(0),
+  /** gesetzt = Pause läuft gerade */
+  breakStartedAt: timestamp("breakStartedAt", { withTimezone: true }),
+  /** Gestempelte Zeit, bleibt nach einer Korrektur stehen. null = von Hand eingetragen. */
+  origStartAt: timestamp("origStartAt", { withTimezone: true }),
+  origEndAt: timestamp("origEndAt", { withTimezone: true }),
+  note: text("note"),
+  editedById: text("editedById").references(() => users.id),
+  editedAt: timestamp("editedAt", { withTimezone: true }),
+  createdById: text("createdById").notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  index("TimeEntry_tenant_emp_start_idx").on(t.tenantId, t.employeeId, t.startAt),
+]);
+
+/** Urlaub oder Krank, von Tag bis Tag (JJJJ-MM-TT, beide inklusive). */
+export const absences = pgTable("Absence", {
+  id: id(),
+  tenantId: text("tenantId").notNull().references(() => tenants.id),
+  companyId: text("companyId").references(() => companies.id),
+  employeeId: text("employeeId").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** VACATION | SICK */
+  kind: text("kind").notNull(),
+  fromDay: text("fromDay").notNull(),
+  toDay: text("toDay").notNull(),
+  /** REQUESTED (vom Mitarbeiter gemeldet) | APPROVED | REJECTED */
+  status: text("status").notNull().default("APPROVED"),
+  note: text("note"),
+  decidedById: text("decidedById").references(() => users.id),
+  decidedAt: timestamp("decidedAt", { withTimezone: true }),
+  createdById: text("createdById").notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  index("Absence_tenant_emp_from_idx").on(t.tenantId, t.employeeId, t.fromDay),
+]);
+
 export type Role = (typeof roleEnum.enumValues)[number];
 export type LedgerType = (typeof ledgerTypeEnum.enumValues)[number];
 export type InvoiceStatus = (typeof invoiceStatusEnum.enumValues)[number];
