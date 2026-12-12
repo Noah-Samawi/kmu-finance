@@ -31,9 +31,10 @@ export function FixedCostsPanel({
   const [category, setCategory] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [branchId, setBranchId] = useState("");
+  const [country, setCountry] = useState("");
 
   function resetForm() {
-    setName(""); setAmount(""); setCategory(""); setEmployeeId(""); setBranchId("");
+    setName(""); setAmount(""); setCategory(""); setEmployeeId(""); setBranchId(""); setCountry("");
   }
 
   async function toggle(row: FixedCostMonthRow) {
@@ -44,7 +45,7 @@ export function FixedCostsPanel({
     e.preventDefault();
     const body = {
       name, expectedCents: amount || null, category: employeeId ? "LOHN" : (category || null),
-      employeeId: employeeId || null, branchId: branchId || null,
+      employeeId: employeeId || null, branchId: branchId || null, country: country || null,
     };
     const r = await call("POST", id ? `/api/v1/fixed-costs/${id}` : "/api/v1/fixed-costs", body);
     if (r) {
@@ -63,6 +64,7 @@ export function FixedCostsPanel({
     setCategory(row.employeeId ? "LOHN" : (row.category ?? ""));
     setEmployeeId(row.employeeId ?? "");
     setBranchId(row.branchId ?? "");
+    setCountry(row.country ?? "");
   }
 
   const form = (id?: string) => (
@@ -94,6 +96,10 @@ export function FixedCostsPanel({
         </select>
       </Field>
       <BranchSelect branches={branches} label="Herkunft" value={branchId} onChange={setBranchId} />
+      <Field label="Land (optional)">
+        <input value={country} onChange={(e) => setCountry(e.target.value)} maxLength={40}
+          placeholder="z. B. Deutschland" className={inputCls} />
+      </Field>
       <div className="sm:col-span-2">
         <ErrorNote error={error} />
         <button disabled={busy} className={cx(btn.base, btn.primary, btn.sm)}>{id ? "Speichern" : "Fixkosten anlegen"}</button>
@@ -133,6 +139,7 @@ export function FixedCostsPanel({
                   <span className="block text-xs text-muted">
                     {row.personName ? `Lohn · ${row.personName}` : row.category ? categoryLabel(row.category) : "Fixkosten"}
                     {row.branchName ? ` · ${row.branchName}` : ""}
+                    {row.country ? ` · ${row.country}` : ""}
                     {row.dismissed ? " · Haken zurückgenommen" : row.auto && row.paid ? " · Buchung erkannt" : row.manual ? " · abgehakt" : " · offen"}
                   </span>
                 </span>

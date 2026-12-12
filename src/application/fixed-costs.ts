@@ -31,6 +31,7 @@ export const fixedCostCreateSchema = z.object({
   category: z.string().trim().max(40).optional().nullable().transform((v) => v || null),
   employeeId: z.string().trim().max(64).optional().nullable().transform((v) => v || null),
   branchId: z.string().trim().max(64).optional().nullable().transform((v) => v || null),
+  country: z.string().trim().max(40).optional().nullable().transform((v) => v || null),
 });
 
 export const fixedCostMarkSchema = z.object({
@@ -53,6 +54,7 @@ export async function listFixedCosts(ctx: Ctx, month = monthKey()) {
       personName: users.name,
       branchId: fixedCosts.branchId,
       branchName: branches.name,
+      country: fixedCosts.country,
     }).from(fixedCosts)
       .leftJoin(users, eq(users.id, fixedCosts.employeeId))
       .leftJoin(branches, eq(branches.id, fixedCosts.branchId))
@@ -116,7 +118,7 @@ export async function createFixedCost(ctx: Ctx, input: z.infer<typeof fixedCostC
     const companyId = await defaultCompanyId(tx, tenantId);
     const [row] = await tx.insert(fixedCosts).values({
       tenantId, companyId, name: input.name, expectedCents: input.expectedCents,
-      category, employeeId: input.employeeId, branchId, createdById: ctx.userId,
+      category, employeeId: input.employeeId, branchId, country: input.country, createdById: ctx.userId,
     }).returning();
     await audit(tx, ctx, "fixed-cost.create", "FixedCost", row.id, { name: row.name, employeeId: row.employeeId, branchId });
     return row;
@@ -150,7 +152,7 @@ export async function updateFixedCost(ctx: Ctx, id: string, input: z.infer<typeo
     if (input.employeeId) await assertWagePerson(tx, tenantId, input.employeeId, id);
     const [row] = await tx.update(fixedCosts).set({
       name: input.name, expectedCents: input.expectedCents, category,
-      employeeId: input.employeeId, branchId,
+      employeeId: input.employeeId, branchId, country: input.country,
     }).where(and(eq(fixedCosts.id, id), eq(fixedCosts.tenantId, tenantId), eq(fixedCosts.active, true)))
       .returning({ id: fixedCosts.id });
     if (!row) throw notFound("Fixkosten");

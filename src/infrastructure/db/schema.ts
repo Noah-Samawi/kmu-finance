@@ -651,6 +651,8 @@ export const fixedCosts = pgTable("FixedCost", {
   employeeId: text("employeeId").references(() => users.id),
   /** Herkunft: Filiale. Leer = zentral, ohne Filiale. */
   branchId: text("branchId").references(() => branches.id, { onDelete: "set null" }),
+  /** Herkunft: Land, frei eingegeben. Leer = keins. */
+  country: text("country"),
   active: boolean("active").notNull().default(true),
   createdById: text("createdById").notNull().references(() => users.id),
   createdAt: createdAt(),

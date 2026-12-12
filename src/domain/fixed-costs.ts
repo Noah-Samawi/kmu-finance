@@ -27,6 +27,7 @@ export interface FixedCostMonthRow {
   personName: string | null;
   branchId: string | null;
   branchName: string | null;
+  country: string | null;
   paid: boolean;
   /** true = von Hand abgehakt */
   manual: boolean;
